@@ -24,7 +24,7 @@ class Detector:
         self.threshold_: float = float("inf")
 
     # -- public API -------------------------------------------------------------------
-    def fit(self, series: Series) -> "Detector":
+    def fit(self, series: Series) -> Detector:
         self.target_cols = list(series.target_cols)
         self._fit(series.train)
         if self.uses_quantile_threshold:

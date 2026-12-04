@@ -10,6 +10,7 @@ dist/
 /results/
 /results_*/
 /results_colab/
+/logs_*/
 *.npy
 *.pt
 .venv/

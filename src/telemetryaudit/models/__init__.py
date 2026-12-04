@@ -19,11 +19,11 @@ MODEL_REGISTRY = {
 }
 
 __all__ = [
+    "MODEL_REGISTRY",
     "Detector",
     "EWMAResidual",
     "IsolationForestDetector",
     "LastValuePersistence",
-    "MODEL_REGISTRY",
     "RandomScorer",
     "RollingZScore",
     "TelemanomLSTM",

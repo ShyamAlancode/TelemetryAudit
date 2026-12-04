@@ -108,7 +108,7 @@ def test_auc_pr_and_oracle():
     assert auc_pr(y, good) > 0.9
     assert auc_pr(y, rand) < 0.2
     assert np.isnan(auc_pr(np.zeros(10), rng.random(10)))
-    pw_g, pa_g = oracle_f1(y, good)
+    pw_g, _pa_g = oracle_f1(y, good)
     pw_r, pa_r = oracle_f1(y, rand)
     assert pw_g > 0.9 and pw_r < 0.2
     assert pa_r >= pw_r  # point-adjust never lowers the oracle score
