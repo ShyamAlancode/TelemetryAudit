@@ -68,15 +68,71 @@ telemetryaudit run --dataset msl --data-root archive --models random persistence
 
 ---
 
-## 4. Re-Implementation Scope & Planned Ablations
+## 4. Threshold-Policy Ablation (`quantile` vs. `dynamic`) & `P-2` Deduplication
 
-Our `TelemanomLSTM` is a PyTorch re-implementation of Hundman et al. (KDD 2018, `arXiv:1802.04431`), not a port of the reference Keras codebase. Deliberate differences in the current run:
-- **1-step-ahead prediction** vs. multi-step prediction horizon in the reference model.
-- **Full-series dynamic thresholding** (`threshold_window=None`) vs. per-batch windowed thresholding.
-- **Training & thresholding hyperparameters:** `window=100`, `hidden=80`, `epochs=20` with early stopping (`patience=3`), `smooth_span=30`, `prune_p=0.13`, `merge_gap=10`.
+To separate **score quality** from **thresholding rule**, we ran all 6 models on SMAP and MSL under both `--threshold quantile` (`q=0.995` on training scores) and `--threshold dynamic` (`dynamic_threshold` with `prune_p=0.13`, `merge_gap=10`), across 3 seeds (`[0, 1, 2]`):
 
-### Pending Next Experiments
-1. **Threshold-policy ablation:** Run `dynamic_threshold` on the baselines' scores as well, so scores and thresholds are compared independently.
-2. **Dynamic-threshold sensitivity grid:** Sweep `threshold_window`, `prune_p`, and `merge_gap` and report the full grid (without cherry-picking on test labels).
-3. **Uncertainty & segment counts:** Add channel-level bootstrap confidence intervals alongside seed std, and report raw `ev_true_hit / ev_true_total` and `ev_pred_hit / ev_pred_total` counts.
-4. **ESA-ADB Mission 1 Subset:** Download Mission 1 from Zenodo (`arXiv:2406.17826`), evaluate with `telemetryaudit run --dataset csv ...`, and run ESA-ADB's official evaluation pipeline separately for comparison.
+> **Key takeaway:** Virtually all of `telemanom`'s low recall under its default `dynamic_threshold` (`0.217` SMAP / `0.241` MSL) came from the thresholding rule rather than its LSTM scores: under the shared `0.995` quantile rule, `telemanom` achieves the **highest Point F1** (`0.342` SMAP, `0.204` MSL) and **0.918 / 0.806 Event Recall**. Conversely, applying `dynamic_threshold` to `ewma` cuts false alarms to `0.02` / `0.16` per 1k steps and yields the highest Event F1 (`0.651` SMAP, `0.510` MSL).
+
+### SMAP (55 rows, 3 seeds): Quantile vs. Dynamic
+
+| Model | Quantile PW F1 | Quantile Ev F1 | Quantile FA/1k | Dynamic PW F1 | Dynamic Ev F1 | Dynamic FA/1k |
+|---|---:|---:|---:|---:|---:|---:|
+| random | 0.011 | 0.221 ± 0.008 | 4.71 ± 0.12 | 0.000 | 0.000 | 0.00 |
+| persistence | 0.113 | 0.480 | 9.08 | 0.037 | 0.190 | 2.16 |
+| zscore | 0.203 | 0.298 | 2.32 | 0.003 | 0.620 | 0.09 |
+| ewma | 0.340 | 0.399 | 2.77 | 0.013 | **0.651** | 0.02 |
+| iforest | 0.249 ± 0.039 | 0.328 ± 0.002 | 1.56 ± 0.11 | 0.001 | 0.046 ± 0.013 | 0.00 |
+| telemanom | **0.342 ± 0.006** | 0.216 ± 0.002 | 4.05 ± 0.18 | 0.017 ± 0.001 | 0.346 ± 0.014 | 0.01 ± 0.00 |
+
+### MSL (27 series, 3 seeds): Quantile vs. Dynamic
+
+| Model | Quantile PW F1 | Quantile Ev F1 | Quantile FA/1k | Dynamic PW F1 | Dynamic Ev F1 | Dynamic FA/1k |
+|---|---:|---:|---:|---:|---:|---:|
+| random | 0.010 ± 0.002 | 0.166 ± 0.029 | 5.10 ± 0.29 | 0.000 | 0.000 | 0.00 |
+| persistence | 0.077 | 0.239 | 19.87 | 0.049 | 0.500 | 0.30 |
+| zscore | 0.111 | 0.401 | 2.13 | 0.007 | 0.424 | 0.28 |
+| ewma | 0.110 | 0.195 | 13.63 | 0.057 | **0.510** | 0.16 |
+| iforest | 0.158 ± 0.003 | 0.444 ± 0.008 | 2.32 ± 0.14 | 0.020 ± 0.008 | 0.067 ± 0.024 | 0.04 ± 0.02 |
+| telemanom | **0.204 ± 0.007** | **0.449 ± 0.024** | 2.70 ± 0.20 | 0.108 ± 0.011 | 0.369 ± 0.015 | 0.03 ± 0.01 |
+
+### SMAP `P-2` Deduplication Sensitivity (`54` unique channels, `435,826` test steps)
+
+Deduplicating `P-2` (`--dedup-channels`, `--threshold auto`) changes metrics only slightly: `telemanom` moves from `0.017 / 0.139 / 0.346 / 0.473` (PW / PA / Ev F1 / AUC-PR) to `0.017 / 0.142 ± 0.099 / 0.350 ± 0.014 / 0.463 ± 0.007`, and `ewma` from `0.340 / 0.577 / 0.399 / 0.412` to `0.327 / 0.570 / 0.396 / 0.401`.
+
+---
+
+## 5. Circular-Shift Null-Model Audit (1,000 Shifts, Seed 0)
+
+Circularly shifting each channel's alarms by random offsets preserves alarm counts and fragmentation while breaking alignment with true anomalies (`telemetryaudit.audit.null_audit`, default `--threshold auto`):
+
+- **5 of 5 real detectors** beat the circular-shift null (`p ≤ 0.013`) on both `pw_f1` and `ev_f1` across SMAP and MSL.
+- **`random` fails the null test** on every metric (`p = 0.588` on SMAP PA-F1, `p = 0.520` on MSL PA-F1) despite having the highest PA-F1 (`0.958` / `0.845`).
+- **`zscore` on MSL fails the null test under PA-F1** (`0.551` vs. null `0.572 ± 0.075`, `p = 0.660`) even though it beats the null on `pw_f1` (`p = 0.001`) and `ev_f1` (`p = 0.002`).
+
+| Dataset | Model | PW F1 (Obs / Null / p) | PA F1 (Obs / Null / p) | Event F1 (Obs / Null / p) |
+|---|---|---|---|---|
+| SMAP | random | 0.011 / 0.012 ± 0.001 / 0.680 | 0.958 / 0.958 ± 0.005 / 0.588 | 0.232 / 0.233 ± 0.010 / 0.562 |
+| SMAP | persistence | 0.113 / 0.071 ± 0.010 / 0.001 | 0.855 / 0.758 ± 0.040 / 0.001 | 0.480 / 0.294 ± 0.026 / 0.001 |
+| SMAP | zscore | 0.203 / 0.072 ± 0.037 / 0.001 | 0.864 / 0.716 ± 0.056 / 0.001 | 0.298 / 0.193 ± 0.023 / 0.001 |
+| SMAP | ewma | 0.340 / 0.126 ± 0.039 / 0.001 | 0.577 / 0.467 ± 0.047 / 0.004 | 0.399 / 0.148 ± 0.052 / 0.001 |
+| SMAP | iforest | 0.274 / 0.102 ± 0.044 / 0.001 | 0.628 / 0.456 ± 0.061 / 0.001 | 0.329 / 0.163 ± 0.028 / 0.001 |
+| SMAP | telemanom | 0.015 / 0.001 ± 0.002 / 0.001 | 0.069 / 0.004 ± 0.006 / 0.001 | 0.350 / 0.010 ± 0.015 / 0.001 |
+| MSL | random | 0.012 / 0.012 ± 0.002 / 0.486 | 0.845 / 0.843 ± 0.040 / 0.520 | 0.195 / 0.191 ± 0.022 / 0.436 |
+| MSL | persistence | 0.077 / 0.048 ± 0.007 / 0.001 | 0.623 / 0.472 ± 0.058 / 0.001 | 0.239 / 0.124 ± 0.027 / 0.001 |
+| MSL | zscore | 0.111 / 0.051 ± 0.015 / 0.001 | 0.551 / 0.572 ± 0.075 / 0.660 | 0.401 / 0.207 ± 0.075 / 0.002 |
+| MSL | ewma | 0.110 / 0.061 ± 0.014 / 0.001 | 0.530 / 0.398 ± 0.045 / 0.001 | 0.195 / 0.130 ± 0.026 / 0.003 |
+| MSL | iforest | 0.158 / 0.096 ± 0.027 / 0.013 | 0.410 / 0.317 ± 0.036 / 0.001 | 0.444 / 0.257 ± 0.053 / 0.001 |
+| MSL | telemanom | 0.123 / 0.015 ± 0.016 / 0.001 | 0.363 / 0.087 ± 0.076 / 0.001 | 0.375 / 0.052 ± 0.041 / 0.001 |
+
+![Null audit chart](null_audit_chart.png)
+
+---
+
+## 6. Re-Implementation Scope & Pending Work
+
+Our `TelemanomLSTM` is a PyTorch re-implementation of Hundman et al. (KDD 2018, `arXiv:1802.04431`), not a port of the reference Keras codebase (`1-step-ahead` prediction, `threshold_window=None`, `window=100`, `hidden=80`, `epochs=20`, `smooth_span=30`, `prune_p=0.13`, `merge_gap=10`).
+
+### Pending Next Steps
+1. **Channel-level bootstrap CIs & raw segment counts** (Step 4).
+2. **ESA-ADB Mission 1 Subset & official pipeline** (after `v0.2`).

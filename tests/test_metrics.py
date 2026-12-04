@@ -2,6 +2,7 @@ import numpy as np
 
 from telemetryaudit.metrics import (
     auc_pr,
+    bootstrap_channel_ci,
     evaluate_predictions,
     oracle_f1,
     point_adjust,
@@ -112,3 +113,18 @@ def test_auc_pr_and_oracle():
     pw_r, pa_r = oracle_f1(y, rand)
     assert pw_g > 0.9 and pw_r < 0.2
     assert pa_r >= pw_r  # point-adjust never lowers the oracle score
+
+
+def test_bootstrap_channel_ci_brackets_observed():
+    y1 = np.zeros(500, dtype=np.int8)
+    y1[100:150] = 1
+    y2 = np.zeros(500, dtype=np.int8)
+    y2[200:260] = 1
+    p1 = y1.copy()
+    p2 = np.zeros_like(y2)
+    counts = [series_counts(y1, p1), series_counts(y2, p2)]
+    obs = summarize_counts(series_counts(np.concatenate([y1, y2]), np.concatenate([p1, p2])))
+    cis = bootstrap_channel_ci(counts, n_boot=200, seed=0)
+    for k in ("pw_f1", "pa_f1", "ev_f1"):
+        lo, hi = cis[k]
+        assert 0.0 <= lo <= obs[k] <= hi <= 1.0

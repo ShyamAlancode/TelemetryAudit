@@ -133,6 +133,35 @@ def evaluate_predictions(
     )
 
 
+def bootstrap_channel_ci(
+    counts: Sequence[dict[str, int]],
+    n_boot: int = 1000,
+    ci: float = 0.95,
+    seed: int = 0,
+) -> dict[str, tuple[float, float]]:
+    """Bootstrap confidence intervals by resampling channels with replacement."""
+    if not counts:
+        return {}
+    rng = np.random.default_rng(seed)
+    n = len(counts)
+    keys = (
+        "pw_f1", "pa_f1", "pa_inflation",
+        "ev_precision", "ev_recall", "ev_f1", "fa_per_1k",
+    )
+    samples: dict[str, list[float]] = {k: [] for k in keys}
+    for _ in range(n_boot):
+        idx = rng.integers(0, n, size=n)
+        res = summarize_counts(merge_counts(counts[i] for i in idx))
+        for k in keys:
+            samples[k].append(res[k])
+    alpha = (1.0 - ci) / 2.0
+    lo_q, hi_q = 100.0 * alpha, 100.0 * (1.0 - alpha)
+    return {
+        k: (float(np.percentile(v, lo_q)), float(np.percentile(v, hi_q)))
+        for k, v in samples.items()
+    }
+
+
 # --------------------------------------------------------------------------- threshold-free
 def auc_pr(y_true: np.ndarray, scores: np.ndarray) -> float:
     """Average precision of raw scores; NaN if the series has no anomalies."""
