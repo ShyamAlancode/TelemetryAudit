@@ -15,6 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .audit import audit_to_markdown, null_audit
 from .data import (
     load_smap_msl,
     load_table_series,
@@ -33,7 +34,9 @@ def _load(args):
         return make_synthetic_dataset(n_channels=args.n_channels, seed=args.data_seed)
     if args.dataset in {"smap", "msl", "smap_msl"}:
         sc = {"smap": "SMAP", "msl": "MSL"}.get(args.dataset)
-        return load_smap_msl(args.data_root, spacecraft=sc, limit=args.limit)
+        return load_smap_msl(
+            args.data_root, spacecraft=sc, limit=args.limit, dedup_channels=args.dedup_channels
+        )
     if args.dataset == "csv":
         if not args.csv or not args.label_col:
             raise SystemExit("--dataset csv needs --csv and --label-col")
@@ -54,7 +57,7 @@ def _factories(names, args):
             print("! skipping 'telemanom': PyTorch is not installed (pip install torch)")
             continue
         cls = MODEL_REGISTRY[n]
-        kw = {"alert_quantile": args.alert_quantile}
+        kw = {"alert_quantile": args.alert_quantile, "threshold_mode": args.threshold}
         if n == "telemanom":
             kw.update(epochs=args.epochs, window=args.window, verbose=False)
         facs[n] = (lambda seed, cls=cls, kw=kw: cls(seed=seed, **kw))
@@ -100,19 +103,40 @@ def cmd_replay(args):
         print(f"Plot saved to {args.plot}")
 
 
+def _load_vec(path: str):
+    import numpy as np
+
+    if path.endswith(".npy"):
+        return np.load(path).ravel()
+    return np.loadtxt(path, delimiter=",").ravel()
+
+
+def cmd_audit(args):
+    if len(args.labels) != len(args.preds):
+        raise SystemExit("--labels and --preds must have the same number of files")
+    y_trues = [_load_vec(p) for p in args.labels]
+    y_preds = [_load_vec(p) for p in args.preds]
+    res = null_audit(y_trues, y_preds, n_shifts=args.n_shifts, seed=args.seed)
+    print(audit_to_markdown(res, f"Circular-shift null audit ({args.n_shifts} shifts)"))
+
+
 def _common(p):
     p.add_argument("--dataset", default="synthetic",
                    choices=["synthetic", "smap", "msl", "smap_msl", "csv"])
     p.add_argument("--data-root", default="data", help="SMAP/MSL folder")
     p.add_argument("--limit", type=int, default=None, help="max number of channels")
+    p.add_argument("--dedup-channels", action="store_true",
+                   help="drop duplicate chan_id rows in SMAP/MSL (e.g. P-2)")
     p.add_argument("--n-channels", type=int, default=8, help="synthetic channels")
     p.add_argument("--data-seed", type=int, default=0)
     p.add_argument("--csv", nargs="+", help="csv/parquet table(s) for --dataset csv")
     p.add_argument("--label-col")
     p.add_argument("--time-col")
     p.add_argument("--train-frac", type=float, default=0.3)
+    p.add_argument("--threshold", default="auto", choices=["auto", "quantile", "dynamic"],
+                   help="thresholding rule: auto (model default), quantile, or dynamic")
     p.add_argument("--alert-quantile", type=float, default=0.995,
-                   help="shared label-free threshold rule for non-Telemanom models")
+                   help="shared label-free threshold rule for quantile mode")
     p.add_argument("--epochs", type=int, default=20, help="Telemanom LSTM epochs")
     p.add_argument("--window", type=int, default=100, help="Telemanom LSTM input window")
     p.add_argument("--out", default="results")
@@ -141,6 +165,13 @@ def main(argv=None):
     p.add_argument("--max-events", type=int, default=None)
     p.add_argument("--plot", default=None, help="save a PNG of signal/alarms/scores")
     p.set_defaults(func=cmd_replay)
+
+    a = sub.add_parser("audit", help="circular-shift null-model audit on saved predictions")
+    a.add_argument("--labels", nargs="+", required=True, help=".npy/.csv label vector file(s)")
+    a.add_argument("--preds", nargs="+", required=True, help=".npy/.csv prediction vector file(s)")
+    a.add_argument("--n-shifts", type=int, default=1000, help="number of random circular shifts")
+    a.add_argument("--seed", type=int, default=0)
+    a.set_defaults(func=cmd_audit)
 
     args = ap.parse_args(argv)
     args.func(args)

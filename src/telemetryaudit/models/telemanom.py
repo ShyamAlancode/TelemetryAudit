@@ -19,9 +19,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from ..data.base import Series
 from .base import Detector
-from .thresholding import dynamic_threshold
 
 _TORCH_CACHE = None
 
@@ -68,7 +66,7 @@ def _build_lstm(n_in: int, n_out: int, hidden: int, layers: int, dropout: float)
 
 class TelemanomLSTM(Detector):
     name = "telemanom"
-    uses_quantile_threshold = False
+    default_threshold_mode = "dynamic"
 
     def __init__(
         self,
@@ -197,8 +195,3 @@ class TelemanomLSTM(Detector):
             err[self.window :] = e  # first `window` points have no prediction -> 0
         smoothed = pd.Series(err).ewm(span=self.smooth_span, adjust=False).mean().to_numpy()
         return smoothed[off:]
-
-    def predict(self, series: Series, test_scores: np.ndarray) -> np.ndarray:
-        return dynamic_threshold(
-            test_scores, p=self.prune_p, merge_gap=self.merge_gap, window=self.threshold_window
-        )

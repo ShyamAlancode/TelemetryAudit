@@ -26,3 +26,14 @@ def test_lstm_is_seed_reproducible():
     a = TelemanomLSTM(window=30, hidden=8, layers=1, epochs=2, seed=5, device="cpu").fit(s)
     b = TelemanomLSTM(window=30, hidden=8, layers=1, epochs=2, seed=5, device="cpu").fit(s)
     assert np.allclose(a.score(s.test, s.train), b.score(s.test, s.train), atol=1e-5)
+
+
+def test_lstm_quantile_threshold_mode():
+    s = make_series(seed=0, n_train=800, n_test=600, n_anomalies=1)
+    det = TelemanomLSTM(
+        window=30, hidden=8, layers=1, epochs=2, seed=0, device="cpu", threshold_mode="quantile"
+    ).fit(s)
+    assert np.isfinite(det.threshold_)
+    sc = det.score(s.test, context=s.train)
+    pred = det.predict(s, sc)
+    assert pred.shape == (len(s.test),) and set(np.unique(pred)) <= {0, 1}

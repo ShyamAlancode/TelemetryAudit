@@ -43,6 +43,7 @@ def load_smap_msl(
     spacecraft: str | None = None,
     channels: list[str] | None = None,
     limit: int | None = None,
+    dedup_channels: bool = False,
 ) -> list[Series]:
     """Load channels. ``spacecraft`` in {"SMAP", "MSL", None(both)}."""
     csv_path, arrays_root = _find_paths(root)
@@ -51,6 +52,8 @@ def load_smap_msl(
         df = df[df["spacecraft"].str.upper() == spacecraft.upper()]
     if channels is not None:
         df = df[df["chan_id"].isin(channels)]
+    if dedup_channels:
+        df = df.drop_duplicates(subset=["chan_id"], keep="first")
     if limit is not None:
         df = df.head(limit)
     if df.empty:

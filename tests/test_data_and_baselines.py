@@ -121,3 +121,26 @@ def test_smap_msl_loader_on_kaggle_nested_layout(tmp_path):
     out = load_smap_msl(tmp_path, spacecraft="SMAP")
     assert len(out) == 1 and out[0].labels.sum() == 50
     assert out[0].train.shape == (200, 5) and out[0].test.shape == (300, 5)
+
+
+def test_baseline_dynamic_threshold_mode():
+    s = make_series(seed=1)
+    det = EWMAResidual(threshold_mode="dynamic").fit(s)
+    sc = det.score(s.test, context=s.train)
+    pred = det.predict(s, sc)
+    assert pred.shape == (len(s.test),) and set(np.unique(pred)) <= {0, 1}
+
+
+def test_smap_msl_dedup_channels(tmp_path):
+    (tmp_path / "train").mkdir()
+    (tmp_path / "test").mkdir()
+    np.save(tmp_path / "train" / "P-2.npy", np.random.randn(100, 3))
+    np.save(tmp_path / "test" / "P-2.npy", np.random.randn(200, 3))
+    pd.DataFrame({
+        "chan_id": ["P-2", "P-2"], "spacecraft": ["SMAP", "SMAP"],
+        "anomaly_sequences": ["[[10, 20]]", "[[30, 40]]"],
+        "class": ["[point]", "[point]"], "num_values": [200, 200],
+    }).to_csv(tmp_path / "labeled_anomalies.csv", index=False)
+    assert len(load_smap_msl(tmp_path, spacecraft="SMAP")) == 2
+    dedup = load_smap_msl(tmp_path, spacecraft="SMAP", dedup_channels=True)
+    assert len(dedup) == 1 and dedup[0].labels.sum() == 11

@@ -3,23 +3,28 @@ from __future__ import annotations
 import numpy as np
 
 from ..data.base import Series
+from .thresholding import dynamic_threshold
 
 
 class Detector:
     """Common interface.
 
     ``score`` returns one anomaly score per time step (higher = more anomalous).
-    ``predict`` turns scores into 0/1 alarms. By default every model shares the same
-    label-free threshold rule: the ``alert_quantile`` of its own scores on the training
-    data. Telemanom overrides ``predict`` with its dynamic thresholding.
+    ``predict`` turns scores into 0/1 alarms using either the label-free training
+    ``alert_quantile`` rule (default for baselines) or Telemanom's ``dynamic_threshold``
+    (default for TelemanomLSTM).
     """
 
     name = "base"
-    uses_quantile_threshold = True
+    default_threshold_mode = "quantile"
 
-    def __init__(self, alert_quantile: float = 0.995, seed: int = 0):
+    def __init__(self, alert_quantile: float = 0.995, seed: int = 0, threshold_mode: str = "auto"):
+        mode = self.default_threshold_mode if threshold_mode == "auto" else threshold_mode
+        if mode not in {"quantile", "dynamic"}:
+            raise ValueError(f"unknown threshold_mode '{mode}'")
         self.alert_quantile = alert_quantile
         self.seed = seed
+        self.threshold_mode = mode
         self.target_cols: list[int] = [0]
         self.threshold_: float = float("inf")
 
@@ -27,7 +32,7 @@ class Detector:
     def fit(self, series: Series) -> Detector:
         self.target_cols = list(series.target_cols)
         self._fit(series.train)
-        if self.uses_quantile_threshold:
+        if self.threshold_mode == "quantile":
             train_scores = self.score(series.train)
             self.threshold_ = float(np.quantile(train_scores, self.alert_quantile))
         return self
@@ -36,6 +41,13 @@ class Detector:
         raise NotImplementedError
 
     def predict(self, series: Series, test_scores: np.ndarray) -> np.ndarray:
+        if self.threshold_mode == "dynamic":
+            return dynamic_threshold(
+                test_scores,
+                p=getattr(self, "prune_p", 0.13),
+                merge_gap=getattr(self, "merge_gap", 10),
+                window=getattr(self, "threshold_window", None),
+            )
         return (test_scores > self.threshold_).astype(np.int8)
 
     # -- hooks ------------------------------------------------------------------------
