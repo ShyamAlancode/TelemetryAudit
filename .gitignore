@@ -9,6 +9,7 @@ dist/
 /archive/
 /results/
 /results_*/
+/results_colab/
 *.npy
 *.pt
 .venv/

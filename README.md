@@ -21,11 +21,11 @@ mechanism (random alarms look good only under point-adjust), not a result about 
 | Metrics (point, point-adjust, event-wise, false alarms/1k, AUC-PR, oracle F1) | Implemented, unit-tested |
 | Baselines: random, persistence, rolling z-score, EWMA residual, Isolation Forest | Implemented, tested |
 | Dynamic thresholding + pruning (from the paper's description) | Implemented, tested on synthetic errors |
-| Telemanom-style LSTM (PyTorch) | Implemented, **not yet run** (generated in an environment without PyTorch). Tests exist in `tests/test_telemanom.py` and skip without torch. Run them first. |
+| Telemanom-style LSTM (PyTorch) | Implemented, **verified** (`pytest` + `toy_sine_lstm.py` + full SMAP & MSL on Colab T4 GPU) |
 | SMAP/MSL loader | Implemented, **verified on real Kaggle archive** (55 SMAP + 27 MSL channels) |
 | ESA-ADB | Only a generic CSV/Parquet loader + `events_to_labels`. **No official pipeline, real layout not verified.** |
 | VUS-PR / affiliation | Not implemented |
-| Results on real SMAP/MSL | **5 baselines run on full SMAP (55 ch) & MSL (27 ch), 3 seeds** — see [docs/RESULTS.md](docs/RESULTS.md). `TelemanomLSTM` and ESA-ADB still pending. |
+| Results on real SMAP/MSL | **All 6 models run on full SMAP (55 ch) & MSL (27 ch), 3 seeds** — see [docs/RESULTS.md](docs/RESULTS.md). ESA-ADB still pending. |
 
 ## Install
 
@@ -36,12 +36,12 @@ pip install torch            # only needed for the LSTM (CPU build is fine for s
 pytest -q
 ```
 
-## Key Observed Results (Real SMAP & MSL Baselines)
+## Key Observed Results (Real SMAP & MSL)
 
-Full tables and plots are in [docs/RESULTS.md](docs/RESULTS.md). On the real NASA datasets (3 seeds, 0.995 training-quantile threshold):
+Full tables and analysis are in [docs/RESULTS.md](docs/RESULTS.md). On the real NASA datasets (all 6 models, 3 seeds):
 
-- **SMAP (55 channels):** A uniform `random` scorer gets **0.953 ± 0.006 Point-adj F1** vs. **0.011 Point F1** (inflation **+0.942**), outscoring `ewma` (**0.577 PA-F1**) despite `ewma` having **0.340 Point F1** and **0.412 AUC-PR** (vs. `0.125` for random).
-- **MSL (27 channels):** A uniform `random` scorer gets **0.836 ± 0.039 Point-adj F1** vs. **0.010 ± 0.002 Point F1** (inflation **+0.826**), outscoring `iforest` (**0.427 PA-F1**) despite `iforest` having the best **Point F1 (0.158)** and **Event F1 (0.444)**.
+- **SMAP (55 channels):** A uniform `random` scorer gets **0.953 ± 0.006 Point-adj F1** vs. **0.011 Point F1** (inflation **+0.942**), outscoring `ewma` (**0.577 PA-F1**) and `telemanom` (**0.139 PA-F1**) even though `telemanom` achieves the highest **AUC-PR (0.473)**, highest **Event P (0.852)**, and lowest **False alarms/1k (0.01)**.
+- **MSL (27 channels):** `random` gets **0.836 ± 0.039 Point-adj F1** vs. **0.010 ± 0.002 Point F1** (inflation **+0.826**), outscoring `iforest` (**0.427 PA-F1**, best **Event F1 = 0.444**) and `telemanom` (**0.314 PA-F1**, best **AUC-PR = 0.401**, **Event P = 0.789**, **FA/1k = 0.03**).
 
 ![SMAP baseline inflation](docs/smap_baselines_inflation.png)
 
