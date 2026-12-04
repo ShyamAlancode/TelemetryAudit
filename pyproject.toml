@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "telemetryaudit"
+version = "0.1.0"
+description = "Re-evaluating spacecraft telemetry anomaly detection: Telemanom, trivial baselines, and honest metrics."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scikit-learn>=1.3",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+torch = ["torch>=2.0"]
+parquet = ["pyarrow>=14"]
+demo = ["streamlit>=1.30"]
+dev = ["pytest>=7", "ruff>=0.4"]
+
+[project.scripts]
+telemetryaudit = "telemetryaudit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

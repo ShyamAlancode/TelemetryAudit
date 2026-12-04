@@ -1,0 +1,163 @@
+"""Evaluation metrics: inflated (point-adjust) and honest (point-wise, event-wise, false alarms).
+
+Conventions
+-----------
+* ``y_true`` / ``y_pred`` are 1-D 0/1 arrays over the *test* portion of a series.
+* A *segment* is a maximal run of consecutive 1s.
+* Counts are computed per series and then summed (micro-averaged) across series,
+  so long channels weigh more than short ones.
+
+Metrics
+-------
+point-wise F1      Standard F1 over individual time steps.
+point-adjusted F1  If *any* point inside a true anomaly segment is flagged, the whole
+                   segment counts as detected (all its points become true positives).
+                   This is the "point-adjust" protocol criticised in the literature
+                   because it rewards even scattered random alarms.
+event-wise P/R/F1  Recall   = true segments with >= 1 flagged point / true segments.
+                   Precision = predicted segments overlapping a true segment / predicted
+                   segments.
+false alarms /1k   Predicted segments that overlap no true segment, per 1,000 test steps.
+AUC-PR             Threshold-free average precision of the raw scores (per series,
+                   then averaged over series that contain anomalies).
+oracle F1          Best F1 over a grid of score thresholds *using the labels* (an upper
+                   bound that shows how much of a score is threshold luck).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+
+import numpy as np
+from sklearn.metrics import average_precision_score
+
+COUNT_KEYS = (
+    "pw_tp", "pw_fp", "pw_fn",
+    "pa_tp", "pa_fp", "pa_fn",
+    "ev_true_total", "ev_true_hit",
+    "ev_pred_total", "ev_pred_hit",
+    "n_steps",
+)
+
+
+def segments(labels: Sequence[int] | np.ndarray) -> list[tuple[int, int]]:
+    """Return (start, end) index pairs, end inclusive, for each run of 1s."""
+    y = (np.asarray(labels) > 0).astype(np.int8)
+    if y.size == 0:
+        return []
+    d = np.diff(np.concatenate(([0], y, [0])))
+    starts = np.flatnonzero(d == 1)
+    ends = np.flatnonzero(d == -1) - 1
+    return list(zip(starts.tolist(), ends.tolist()))
+
+
+def point_adjust(y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
+    """Point-adjust protocol: one hit inside a true segment credits the whole segment."""
+    p = (np.asarray(y_pred) > 0).copy()
+    for s, e in segments(y_true):
+        if p[s : e + 1].any():
+            p[s : e + 1] = True
+    return p.astype(np.int8)
+
+
+def f1_from_pr(precision: float, recall: float) -> float:
+    return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
+
+
+def _prf(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
+    p = tp / (tp + fp) if tp + fp else 0.0
+    r = tp / (tp + fn) if tp + fn else 0.0
+    return p, r, f1_from_pr(p, r)
+
+
+def _point_counts(y: np.ndarray, p: np.ndarray) -> tuple[int, int, int]:
+    y = y > 0
+    p = p > 0
+    return int((y & p).sum()), int((~y & p).sum()), int((y & ~p).sum())
+
+
+def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
+    """Raw confusion-style counts for one series (so they can be summed across series)."""
+    y = np.asarray(y_true).astype(np.int8)
+    p = np.asarray(y_pred).astype(np.int8)
+    if y.shape != p.shape:
+        raise ValueError(f"shape mismatch: y_true {y.shape} vs y_pred {p.shape}")
+
+    pw_tp, pw_fp, pw_fn = _point_counts(y, p)
+    pa_tp, pa_fp, pa_fn = _point_counts(y, point_adjust(y, p))
+
+    true_segs = segments(y)
+    pred_segs = segments(p)
+    true_hit = sum(1 for s, e in true_segs if p[s : e + 1].any())
+    pred_hit = sum(1 for s, e in pred_segs if y[s : e + 1].any())
+
+    return {
+        "pw_tp": pw_tp, "pw_fp": pw_fp, "pw_fn": pw_fn,
+        "pa_tp": pa_tp, "pa_fp": pa_fp, "pa_fn": pa_fn,
+        "ev_true_total": len(true_segs), "ev_true_hit": true_hit,
+        "ev_pred_total": len(pred_segs), "ev_pred_hit": pred_hit,
+        "n_steps": int(y.size),
+    }
+
+
+def merge_counts(counts: Iterable[dict[str, int]]) -> dict[str, int]:
+    total = {k: 0 for k in COUNT_KEYS}
+    for c in counts:
+        for k in COUNT_KEYS:
+            total[k] += c[k]
+    return total
+
+
+def summarize_counts(c: dict[str, int]) -> dict[str, float]:
+    pw_p, pw_r, pw_f = _prf(c["pw_tp"], c["pw_fp"], c["pw_fn"])
+    pa_p, pa_r, pa_f = _prf(c["pa_tp"], c["pa_fp"], c["pa_fn"])
+    ev_r = c["ev_true_hit"] / c["ev_true_total"] if c["ev_true_total"] else 0.0
+    ev_p = c["ev_pred_hit"] / c["ev_pred_total"] if c["ev_pred_total"] else 0.0
+    false_segs = c["ev_pred_total"] - c["ev_pred_hit"]
+    fa = 1000.0 * false_segs / c["n_steps"] if c["n_steps"] else 0.0
+    return {
+        "pw_precision": pw_p, "pw_recall": pw_r, "pw_f1": pw_f,
+        "pa_precision": pa_p, "pa_recall": pa_r, "pa_f1": pa_f,
+        "ev_precision": ev_p, "ev_recall": ev_r, "ev_f1": f1_from_pr(ev_p, ev_r),
+        "fa_per_1k": fa,
+        "pa_inflation": pa_f - pw_f,
+    }
+
+
+def evaluate_predictions(
+    y_true_list: Sequence[np.ndarray], y_pred_list: Sequence[np.ndarray]
+) -> dict[str, float]:
+    """Convenience: micro-aggregate metrics over a list of series."""
+    return summarize_counts(
+        merge_counts(series_counts(y, p) for y, p in zip(y_true_list, y_pred_list))
+    )
+
+
+# --------------------------------------------------------------------------- threshold-free
+def auc_pr(y_true: np.ndarray, scores: np.ndarray) -> float:
+    """Average precision of raw scores; NaN if the series has no anomalies."""
+    y = (np.asarray(y_true) > 0).astype(int)
+    if y.sum() == 0:
+        return float("nan")
+    return float(average_precision_score(y, np.nan_to_num(scores)))
+
+
+def oracle_f1(
+    y_true: np.ndarray, scores: np.ndarray, n_thresholds: int = 60
+) -> tuple[float, float]:
+    """Best (point-wise F1, point-adjusted F1) over a grid of thresholds.
+
+    Uses labels to pick the threshold, so it is an optimistic upper bound, not a
+    deployable detector. Useful to separate "bad score" from "bad threshold".
+    """
+    y = (np.asarray(y_true) > 0).astype(np.int8)
+    s = np.nan_to_num(np.asarray(scores, dtype=float))
+    if y.sum() == 0 or np.ptp(s) == 0:
+        return 0.0, 0.0
+    thresholds = np.unique(np.quantile(s, np.linspace(0.5, 0.9995, n_thresholds)))
+    best_pw = best_pa = 0.0
+    for t in thresholds:
+        p = (s >= t).astype(np.int8)
+        best_pw = max(best_pw, _prf(*_point_counts(y, p))[2])
+        best_pa = max(best_pa, _prf(*_point_counts(y, point_adjust(y, p)))[2])
+    return best_pw, best_pa
