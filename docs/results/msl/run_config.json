@@ -1,0 +1,30 @@
+{
+  "cmd": "run",
+  "dataset": "msl",
+  "data_root": "/kaggle/input/nasa-anomaly-detection-dataset-smap-msl",
+  "limit": null,
+  "n_channels": 8,
+  "data_seed": 0,
+  "csv": null,
+  "label_col": null,
+  "time_col": null,
+  "train_frac": 0.3,
+  "alert_quantile": 0.995,
+  "epochs": 20,
+  "window": 100,
+  "out": "results_msl",
+  "models": [
+    "random",
+    "persistence",
+    "zscore",
+    "ewma",
+    "iforest",
+    "telemanom"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "func": "<function cmd_run at 0x78f64707be20>"
+}

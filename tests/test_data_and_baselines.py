@@ -107,3 +107,17 @@ def test_smap_msl_loader_on_fake_layout(tmp_path):
     out = load_smap_msl(tmp_path, spacecraft="SMAP")
     assert len(out) == 1 and out[0].labels.sum() == 50 + 11
     assert out[0].target_cols == (0,) and out[0].train.shape == (300, 5)
+
+
+def test_smap_msl_loader_on_kaggle_nested_layout(tmp_path):
+    (tmp_path / "data" / "data" / "train").mkdir(parents=True)
+    (tmp_path / "data" / "data" / "test").mkdir(parents=True)
+    np.save(tmp_path / "data" / "data" / "train" / "A-1.npy", np.random.randn(200, 5))
+    np.save(tmp_path / "data" / "data" / "test" / "A-1.npy", np.random.randn(300, 5))
+    pd.DataFrame({
+        "chan_id": ["A-1"], "spacecraft": ["SMAP"], "anomaly_sequences": ["[[50, 99]]"],
+        "class": ["[point]"], "num_values": [300],
+    }).to_csv(tmp_path / "labeled_anomalies.csv", index=False)
+    out = load_smap_msl(tmp_path, spacecraft="SMAP")
+    assert len(out) == 1 and out[0].labels.sum() == 50
+    assert out[0].train.shape == (200, 5) and out[0].test.shape == (300, 5)
