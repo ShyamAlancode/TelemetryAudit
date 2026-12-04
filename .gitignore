@@ -5,10 +5,10 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
-data/
-archive/
-results/
-results_*/
+/data/
+/archive/
+/results/
+/results_*/
 *.npy
 *.pt
 .venv/
