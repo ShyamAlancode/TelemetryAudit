@@ -11,6 +11,7 @@ dist/
 /results_*/
 /results_colab/
 /logs_*/
+*.zip
 *.npy
 *.pt
 .venv/
