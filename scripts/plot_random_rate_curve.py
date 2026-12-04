@@ -42,7 +42,7 @@ def main():
 
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.0), sharey=True)
     for ax, sc, title in [
-        (axes[0], "SMAP", "SMAP (55 series)"),
+        (axes[0], "SMAP", "SMAP (55 rows, 54 unique)"),
         (axes[1], "MSL", "MSL (27 series)"),
     ]:
         series = load_smap_msl(args.data_root, spacecraft=sc)

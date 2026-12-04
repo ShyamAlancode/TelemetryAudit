@@ -77,7 +77,8 @@ def cmd_run(args):
     md = to_markdown(agg, f"{args.dataset}: {len(series)} series, seeds={list(args.seeds)}")
     (out / "results.md").write_text(md)
     plot_inflation(agg, out / "inflation.png", f"{args.dataset}: F1 under three metrics")
-    (out / "run_config.json").write_text(json.dumps(vars(args), indent=2, default=str))
+    cfg = {k: v for k, v in vars(args).items() if k != "func"}
+    (out / "run_config.json").write_text(json.dumps(cfg, indent=2, default=str))
     print("\n" + md)
     print(f"Saved to {out}/ (results.md, results_summary.csv, results_raw.csv, inflation.png)")
 

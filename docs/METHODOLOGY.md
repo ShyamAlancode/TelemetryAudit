@@ -4,7 +4,17 @@
 For each channel: fit a fresh detector on `train`, score `test` (the last training rows
 are given as context so the first test points get a score), threshold, evaluate against
 `labels`. Counts are summed across channels (micro-average), then metrics are derived.
+`auc_pr`, `oracle_pw_f1`, and `oracle_pa_f1` are macro-averaged across channels that contain
+anomalies (and oracle F1 tunes a separate threshold per channel), so they are not directly
+comparable to pooled micro-averaged F1.
 Repeat for several seeds; report mean ± std.
+
+## Dataset notes (SMAP/MSL)
+* `load_smap_msl` iterates over rows in `labeled_anomalies.csv`. In the released SMAP CSV,
+  `P-2` (`8,209` test steps) appears twice with two different `anomaly_sequences`
+  (`[[5350, 6575]]` and `[[5300, 6420]]`), giving 55 rows across 54 unique `chan_id`s
+  (`444,035` total test steps; `435,826` if deduplicated once; `427,617` if `P-2` is dropped).
+  Checking sensitivity with `P-2` deduplicated/dropped is pending.
 
 ## Thresholding policy (important for fairness)
 * All baselines share one label-free rule: alarm when score > the `alert_quantile`

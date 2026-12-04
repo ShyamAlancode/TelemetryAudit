@@ -22,10 +22,10 @@ mechanism (random alarms look good only under point-adjust), not a result about 
 | Baselines: random, persistence, rolling z-score, EWMA residual, Isolation Forest | Implemented, tested |
 | Dynamic thresholding + pruning (from the paper's description) | Implemented, tested on synthetic errors |
 | Telemanom-style LSTM (PyTorch) | Implemented, **verified** (`pytest` + `toy_sine_lstm.py` + full SMAP & MSL on Colab T4 GPU) |
-| SMAP/MSL loader | Implemented, **verified on real Kaggle archive** (55 SMAP + 27 MSL channels) |
+| SMAP/MSL loader | Implemented, **verified on real Kaggle archive** (55 SMAP rows / 54 unique channels + 27 MSL channels) |
 | ESA-ADB | Only a generic CSV/Parquet loader + `events_to_labels`. **No official pipeline, real layout not verified.** |
 | VUS-PR / affiliation | Not implemented |
-| Results on real SMAP/MSL | **All 6 models run on full SMAP (55 ch) & MSL (27 ch), 3 seeds** — see [docs/RESULTS.md](docs/RESULTS.md). ESA-ADB still pending. |
+| Results on real SMAP/MSL | **All 6 models run on SMAP (55 rows, 54 unique) & MSL (27 ch), 3 seeds** — see [docs/RESULTS.md](docs/RESULTS.md). ESA-ADB still pending. |
 
 ## Install
 
@@ -38,10 +38,12 @@ pytest -q
 
 ## Key Observed Results (Real SMAP & MSL)
 
-Full tables and analysis are in [docs/RESULTS.md](docs/RESULTS.md). On the real NASA datasets (all 6 models, 3 seeds):
+Full tables, dataset audit notes, and the random alarm-rate curve ([docs/random_rate_curve.png](docs/random_rate_curve.png)) are in [docs/RESULTS.md](docs/RESULTS.md). On the real NASA datasets (all 6 models, 3 seeds):
 
-- **SMAP (55 channels):** A uniform `random` scorer gets **0.953 ± 0.006 Point-adj F1** vs. **0.011 Point F1** (inflation **+0.942**), outscoring `ewma` (**0.577 PA-F1**) and `telemanom` (**0.139 PA-F1**) even though `telemanom` achieves the highest **AUC-PR (0.473)**, highest **Event P (0.852)**, and lowest **False alarms/1k (0.01)**.
-- **MSL (27 channels):** `random` gets **0.836 ± 0.039 Point-adj F1** vs. **0.010 ± 0.002 Point F1** (inflation **+0.826**), outscoring `iforest` (**0.427 PA-F1**, best **Event F1 = 0.444**) and `telemanom` (**0.314 PA-F1**, best **AUC-PR = 0.401**, **Event P = 0.789**, **FA/1k = 0.03**).
+- **SMAP (55 rows across 54 unique channels; `P-2` appears twice in `labeled_anomalies.csv`):** A uniform `random` scorer gets **0.953 ± 0.006 Point-adj F1** vs. **0.011 Point F1** (inflation **+0.942**), outscoring `ewma` (**0.577 PA-F1**) and `telemanom` (**0.139 ± 0.098 PA-F1**, showing high seed instability despite **0.473 AUC-PR**, **0.852 Event P**, and **0.01 FA/1k**).
+- **MSL (27 channels):** `random` gets **0.836 ± 0.039 Point-adj F1** vs. **0.010 ± 0.002 Point F1** (inflation **+0.826**), outscoring `iforest` (**0.427 PA-F1**, best **Event F1 = 0.444**) and `telemanom` (**0.314 ± 0.041 PA-F1**, **0.401 AUC-PR**, **0.789 Event P**, **0.03 FA/1k**).
+
+![Random detector vs alarm rate](docs/random_rate_curve.png)
 
 ![SMAP baseline inflation](docs/smap_baselines_inflation.png)
 

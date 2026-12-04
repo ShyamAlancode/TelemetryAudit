@@ -13,16 +13,16 @@
      `random` scores **0.836 ± 0.039 PA-F1** vs. **0.010 ± 0.002 Point-F1** (inflation **+0.826**), outscoring `iforest` (**0.427 PA-F1**, best **Event-F1 = 0.444**) and `telemanom` (**0.314 PA-F1**, best **AUC-PR = 0.401**).
 
 2. **Random Alarm-Rate Sweep (Pre-empting Threshold Luck):**
-   The inflation is not an artifact of picking `q=0.995` (`0.5%` alarm rate). Across random alarm rates from `0.05%` to `5%`, `PA-F1` climbs rapidly into the `0.8–0.95+` range while `Point-F1` and `Event-F1` remain low:
+   The inflation is not an artifact of picking `q=0.995` (`0.5%` alarm rate): **SMAP PA-F1 is ≥ 0.8 at every tested rate (`0.05%–5%`)**, while **MSL starts around `0.48` at `0.05%` and passes `0.8` at about `0.5%` (`q=0.995`)**. Meanwhile, `Point-F1` and `Event-F1` remain low on both datasets:
 
    ![Random detector F1 vs. alarm rate](random_rate_curve.png)
 
    Reproduced with `python scripts/plot_random_rate_curve.py --data-root archive`.
 
 3. **Separating Score Quality from Threshold Policy (`Oracle PW F1` & `AUC-PR`):**
-   Because the 5 baselines use a `0.995` training-quantile threshold while `telemanom` uses `dynamic_threshold`, deployed `F1` conflates score quality with threshold policy. Looking at the threshold-free and oracle columns:
-   - `telemanom` achieves the **highest `AUC-PR` and highest `Oracle PW F1`** on both datasets (**0.473 / 0.484** on SMAP; **0.401 / 0.433** on MSL).
-   - Its low deployed `Point F1` (**0.017** SMAP, **0.108** MSL) and `Event R` (**0.217** SMAP, **0.241** MSL) alongside very high `Event P` (**0.852** SMAP, **0.789** MSL) and near-zero false alarms (**0.01–0.03 / 1k**) show that the LSTM error signal is strong, while our default `dynamic_threshold` settings (`threshold_window=None`, `prune_p=0.13`) are what suppress recall.
+   Because the 5 baselines use a `0.995` training-quantile threshold while `telemanom` uses `dynamic_threshold`, deployed `F1` conflates score quality with threshold policy. Note also that `Oracle PW F1` and `AUC-PR` are **macro-averaged across channels** (and `Oracle PW F1` tunes one threshold per channel), whereas deployed `Point F1` / `PA-F1` / `Event F1` are **micro-averaged (pooled across all steps)**, so the `0.484` vs. `0.017` gap mixes aggregation and thresholding effects:
+   - `telemanom`'s macro-averaged `AUC-PR` and `Oracle PW F1` (**0.473 / 0.484** on SMAP; **0.401 / 0.433** on MSL) are slightly above `ewma` (**0.412 / 0.438** on SMAP; **0.378 / 0.412** on MSL), though without channel-level CIs.
+   - Its low deployed `Point F1` (**0.017** SMAP, **0.108** MSL), low `Event R` (**0.217** SMAP, **0.241** MSL), high `Event P` (**0.852** SMAP, **0.789** MSL), and near-zero false alarms (**0.01–0.03 / 1k**) are **consistent with** our default `dynamic_threshold` settings (`threshold_window=None`, `prune_p=0.13`) suppressing recall, though a threshold-policy ablation is still needed to isolate score quality from threshold choice.
 
 ---
 
