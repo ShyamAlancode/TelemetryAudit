@@ -117,10 +117,14 @@ scripts/                download script, toy sine-wave LSTM
 5. ESA-ADB subset: prepare a table, run the same models, then run ESA-ADB's own pipeline separately.
 6. Add VUS-PR / affiliation (validate against reference code), write up.
 
-## References
-* Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018, arXiv:1802.04431.
-* Kotelnikov / ESA-ADB benchmark paper, arXiv:2406.17826 (verify citation details yourself).
-* Read at least one published critique of point-adjust evaluation before writing up.
+## Related work
+
+This repository is a **re-evaluation study** that replicates a known critique of point-adjust evaluation on spacecraft telemetry rather than proposing a new detector or discovering a new metric flaw:
+
+* **Telemanom & SMAP/MSL:** Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 (`arXiv:1802.04431`).
+* **Point-adjust critique:** Kim et al., *Towards a Rigorous Evaluation of Time-Series Anomaly Detection*, AAAI 2022 — showed that point-adjust inflates random and trivial detectors to state-of-the-art F1; our SMAP/MSL results replicate this effect.
+* **Metric taxonomies & range-based alternatives:** Tatbul et al., *Precision and Recall for Time Series*, NeurIPS 2018; Garg et al., *An Evaluation of Anomaly Detection and Diagnosis in Multivariate Time Series*, IEEE TKDE 2022; Paparrizos et al., *Volume Under the Surface: A New Accuracy Evaluation Measure for Time-Series Anomaly Detection* (VUS-PR), VLDB 2022.
+* **Spacecraft benchmarks & OIPR:** Kotelnikov et al. / ESA-ADB benchmark paper (`arXiv:2406.17826`), which critiques SMAP/MSL's small size and label density and introduces OIPR / event-based evaluation on ESA satellite telemetry.
 
 ## License
 MIT. Datasets keep their own licenses (ESA-ADB: CC BY 3.0 IGO).
