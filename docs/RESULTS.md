@@ -1,6 +1,6 @@
 # Results & Findings
 
-> **Scope & Provenance:** Observed results on **NASA SMAP** and **MSL** for all 6 models across 3 seeds (`[0, 1, 2]`), run on Google Colab (T4 GPU, Python 3.13). Data source: [Kaggle SMAP/MSL mirror](https://www.kaggle.com/datasets/patrickfleith/nasa-anomaly-detection-dataset-smap-msl). Machine-readable summaries and run configs are committed in [results/smap/](results/smap/) and [results/msl/](results/msl/). `ESA-ADB` runs are pending.
+> **Scope & Provenance:** Observed results on **NASA SMAP** and **MSL** for all 6 models across 3 seeds (`[0, 1, 2]`), run on a **Kaggle** notebook (T4 GPU, `/kaggle/input/nasa-anomaly-detection-dataset-smap-msl`, Python 3.13). Data source: [Kaggle SMAP/MSL mirror](https://www.kaggle.com/datasets/patrickfleith/nasa-anomaly-detection-dataset-smap-msl). Machine-readable summaries and run configs are committed in [results/smap/](results/smap/) and [results/msl/](results/msl/) (note: those committed `run_config.json` files predate `--threshold`, `--dedup-channels`, `calib_frac=0.2`, `ddof=1`, and `provenance` metadata; the §2–§5 tables below reflect those pre-refactor Kaggle runs, while §4b reports fresh local bootstrap CIs with `calib_frac=0.2`). `ESA-ADB` runs are pending.
 
 ---
 
@@ -28,7 +28,7 @@
 
 ## 2. NASA SMAP Results (55 Rows, Seeds `[0, 1, 2]`)
 
-> **Dataset audit note:** `labeled_anomalies.csv` contains **55 SMAP rows** across **54 unique `chan_id`s** because `P-2` (`num_values = 8,209`) appears twice with two different `anomaly_sequences` (`[[5350, 6575]]` and `[[5300, 6420]]`). Including both rows gives `444,035` total test steps (`435,826` if deduplicated).
+> **Dataset audit note:** `labeled_anomalies.csv` contains **55 SMAP rows** across **54 unique `chan_id`s** because `P-2` (`num_values = 8,209`) appears twice with two different `anomaly_sequences` (`[[5350, 6575]]` and `[[5300, 6420]]`). Including both rows gives `444,035` total test steps (`435,826` if deduplicated with union labels). Note also that `persistence`, `zscore`, and `ewma` are deterministic (`std = 0` across seeds); channel-level uncertainty is reported in §4b below.
 
 | Model | Point F1 | Point-adj F1 | Inflation | Event P | Event R | Event F1 | FA /1k | AUC-PR | Oracle PW F1 | Oracle PA F1 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -102,7 +102,38 @@ Deduplicating `P-2` (`--dedup-channels`, `--threshold auto`) changes metrics onl
 
 ---
 
-## 5. Circular-Shift Null-Model Audit (1,000 Shifts, Seed 0)
+## 4b. Channel-Level 95% Bootstrap CIs & Raw Segment Counts (`scripts/bootstrap_cis.py`, Seed 0)
+
+Because `persistence`, `zscore`, and `ewma` are deterministic across random seeds, cross-seed `std` does not measure uncertainty. Resampling channels with replacement (`1,000` bootstrap iterations, `calib_frac=0.2` held-out quantile calibration, `threshold=auto`) gives the true channel-level 95% confidence intervals and raw segment hit counts (5 non-PyTorch baselines run locally on `archive/`; `telemanom` CIs require a PyTorch-enabled environment):
+
+### SMAP (55 series, 69 true anomaly segments)
+
+| Model | PW F1 (95% CI) | PA F1 (95% CI) | Ev F1 (95% CI) | True hits | Pred hits |
+|---|---|---|---|---:|---:|
+| random | 0.018 [0.012, 0.024] | 0.949 [0.920, 0.967] | 0.232 [0.153, 0.305] | 40/69 | 545/3758 |
+| persistence | 0.115 [0.054, 0.169] | 0.885 [0.801, 0.941] | 0.484 [0.353, 0.629] | 54/69 | 2260/6443 |
+| zscore | 0.335 [0.131, 0.474] | 0.895 [0.821, 0.967] | 0.296 [0.168, 0.460] | 61/69 | 297/1674 |
+| ewma | 0.396 [0.230, 0.536] | 0.597 [0.451, 0.754] | 0.449 [0.231, 0.626] | 54/69 | 511/1623 |
+| iforest | 0.184 [0.064, 0.308] | 0.499 [0.338, 0.659] | 0.221 [0.105, 0.376] | 37/69 | 215/1545 |
+
+### MSL (27 series, 36 true anomaly segments)
+
+| Model | PW F1 (95% CI) | PA F1 (95% CI) | Ev F1 (95% CI) | True hits | Pred hits |
+|---|---|---|---|---:|---:|
+| random | 0.017 [0.012, 0.022] | 0.862 [0.728, 0.934] | 0.207 [0.126, 0.296] | 18/36 | 70/537 |
+| persistence | 0.132 [0.057, 0.253] | 0.675 [0.446, 0.946] | 0.288 [0.108, 0.595] | 33/36 | 363/2124 |
+| zscore | 0.189 [0.061, 0.327] | 0.698 [0.508, 0.844] | 0.262 [0.196, 0.391] | 26/36 | 45/281 |
+| ewma | 0.154 [0.081, 0.264] | 0.481 [0.301, 0.715] | 0.181 [0.066, 0.588] | 31/36 | 125/1235 |
+| iforest | 0.145 [0.070, 0.270] | 0.321 [0.179, 0.531] | 0.345 [0.256, 0.424] | 23/36 | 57/241 |
+
+---
+
+## 5. Circular-Shift Null-Model Audit (1,000 Shifts, Seed 0 Only)
+
+> **Important notes:**
+> 1. **Seed 0 only:** The "Obs" values below are from **Seed 0** (not the 3-seed means in §2/§3, which is why e.g. `telemanom` SMAP PA-F1 is `0.069` here vs. `0.139` across 3 seeds).
+> 2. **P-value floor:** With `n_shifts = 1000`, `p = 0.001` is the permutation-test floor `1 / (n_shifts + 1) = 1 / 1001` (meaning 0 of 1,000 shifts exceeded the observed score, i.e., `p < 0.001`).
+> 3. **Positional blind spot:** Uniform circular shifts destroy positional structure, whereas SMAP/MSL anomalies are heavily concentrated in the second half of test series (**95.6%** of anomalous steps on SMAP, **80.5%** on MSL). A signal-free `positional_baseline(frac_start=0.5, alarm_rate=0.005)` that only alarms in the second half of each test series scores **0.950 PA-F1 / 0.333 Event-F1** on SMAP (`0.018 PW-F1`) and **0.836 PA-F1 / 0.267 Event-F1** on MSL (`0.016 PW-F1`)—so beating a uniform circular shift proves temporal alignment, not signal modeling. Use `null_audit(..., max_shift=...)` for local-window shifts.
 
 Circularly shifting each channel's alarms by random offsets preserves alarm counts and fragmentation while breaking alignment with true anomalies (`telemetryaudit.audit.null_audit`, default `--threshold auto`):
 
@@ -131,8 +162,8 @@ Circularly shifting each channel's alarms by random offsets preserves alarm coun
 
 ## 6. Re-Implementation Scope & Pending Work
 
-Our `TelemanomLSTM` is a PyTorch re-implementation of Hundman et al. (KDD 2018, `arXiv:1802.04431`), not a port of the reference Keras codebase (`1-step-ahead` prediction, `threshold_window=None`, `window=100`, `hidden=80`, `epochs=20`, `smooth_span=30`, `prune_p=0.13`, `merge_gap=10`).
+Our `TelemanomLSTM` is a PyTorch re-implementation of Hundman et al. (KDD 2018, `arXiv:1802.04431`), not a port of the reference Keras codebase (`1-step-ahead` prediction, `threshold_window=None`, `window=100`, `hidden=80`, `epochs=20`, `smooth_span=30`, `prune_p=0.13`, `merge_gap=10`). In Hundman et al. (KDD 2018), Telemanom achieves much higher event recall (in the 0.8s) using per-batch dynamic thresholding, a multi-step prediction horizon, and 35 epochs; our §4 ablation confirms that `threshold_window=None` in `dynamic_threshold` is the main driver of our lower deployed recall (`0.217` SMAP / `0.241` MSL vs. `0.918 / 0.806` under `q=0.995`).
 
 ### Pending Next Steps
-1. **Channel-level bootstrap CIs & raw segment counts** (Step 4).
+1. **Reference `khundman/telemanom` sanity check:** Run the original `khundman/telemanom` codebase on the same SMAP/MSL data and compare against our `TelemanomLSTM` (including `threshold_window` ablation and `telemanom` bootstrap CIs in a PyTorch-enabled environment).
 2. **ESA-ADB Mission 1 Subset & official pipeline** (after `v0.2`).

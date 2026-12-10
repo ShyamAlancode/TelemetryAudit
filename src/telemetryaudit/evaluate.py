@@ -71,9 +71,10 @@ def run_experiment(
 
 
 def aggregate(df: pd.DataFrame) -> pd.DataFrame:
-    """Mean and std over seeds, one row per model (order preserved)."""
+    """Mean and sample std (ddof=1) over seeds, one row per model (order preserved)."""
     g = df.groupby("model", sort=False)[METRIC_COLS]
-    mean, std = g.mean(), g.std(ddof=0)
+    mean = g.mean()
+    std = g.std(ddof=1).fillna(0.0)
     out = mean.copy()
     for c in METRIC_COLS:
         out[c + "_std"] = std[c]

@@ -1,7 +1,6 @@
-"""Step 1 of the roadmap: check the LSTM pipeline on a toy sine wave with injected anomalies.
+"""Quick check of the TelemanomLSTM pipeline on a toy sine wave with injected anomalies.
 
-Needs PyTorch. (Written alongside the package but not executed in the environment that
-generated this repo, which had no PyTorch: run it first and fix anything you hit.)
+Needs PyTorch (CPU or GPU).
 """
 
 from telemetryaudit.data import make_series

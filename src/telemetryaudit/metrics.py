@@ -60,6 +60,39 @@ def point_adjust(y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
     return p.astype(np.int8)
 
 
+def point_adjust_k(y_true: np.ndarray, y_pred: np.ndarray, k: float = 0.2) -> np.ndarray:
+    """PA%K protocol (Kim et al., AAAI 2022): credit segment only if >= k fraction is flagged.
+
+    ``k`` in (0, 1]: ``k=1.0`` recovers point-wise evaluation; small ``k`` approaches
+    standard point-adjust while requiring non-trivial coverage within each anomaly.
+    """
+    if not 0.0 < k <= 1.0:
+        raise ValueError(f"k must be in (0, 1], got {k}")
+    p = (np.asarray(y_pred) > 0).copy()
+    for s, e in segments(y_true):
+        seg = p[s : e + 1]
+        if seg.mean() >= k:
+            p[s : e + 1] = True
+    return p.astype(np.int8)
+
+
+def pa_k_f1(
+    y_true_list: Sequence[np.ndarray],
+    y_pred_list: Sequence[np.ndarray],
+    k: float = 0.2,
+) -> float:
+    """Micro-averaged PA%K F1 across a sequence of series."""
+    tp = fp = fn = 0
+    for y, p in zip(y_true_list, y_pred_list):
+        ya = (np.asarray(y) > 0).astype(np.int8)
+        pa = point_adjust_k(ya, p, k=k)
+        c_tp, c_fp, c_fn = _point_counts(ya, pa)
+        tp += c_tp
+        fp += c_fp
+        fn += c_fn
+    return _prf(tp, fp, fn)[2]
+
+
 def f1_from_pr(precision: float, recall: float) -> float:
     return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
 

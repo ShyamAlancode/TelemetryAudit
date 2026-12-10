@@ -38,10 +38,11 @@ pytest -q
 
 ## Key Observed Results (Real SMAP & MSL)
 
-Full tables, dataset audit notes, and the random alarm-rate curve ([docs/random_rate_curve.png](docs/random_rate_curve.png)) are in [docs/RESULTS.md](docs/RESULTS.md). On the real NASA datasets (all 6 models, 3 seeds):
+Full tables, threshold-policy ablations, channel-level 95% bootstrap CIs, and dataset audit notes are in [docs/RESULTS.md](docs/RESULTS.md). On the real NASA datasets (all 6 models, 3 seeds):
 
-- **SMAP (55 rows across 54 unique channels; `P-2` appears twice in `labeled_anomalies.csv`):** A uniform `random` scorer gets **0.953 ± 0.006 Point-adj F1** vs. **0.011 Point F1** (inflation **+0.942**), outscoring `ewma` (**0.577 PA-F1**) and `telemanom` (**0.139 ± 0.098 PA-F1**, showing high seed instability despite **0.473 AUC-PR**, **0.852 Event P**, and **0.01 FA/1k**).
-- **MSL (27 channels):** `random` gets **0.836 ± 0.039 Point-adj F1** vs. **0.010 ± 0.002 Point F1** (inflation **+0.826**), outscoring `iforest` (**0.427 PA-F1**, best **Event F1 = 0.444**) and `telemanom` (**0.314 ± 0.041 PA-F1**, **0.401 AUC-PR**, **0.789 Event P**, **0.03 FA/1k**).
+- **Point-adjust inflates random alarms above every real detector:** On **SMAP** (55 rows across 54 unique channels; `P-2` appears twice in `labeled_anomalies.csv`), a uniform `random` scorer gets **0.953 ± 0.006 Point-adj F1** vs. **0.011 Point F1** (inflation **+0.942**). On **MSL** (27 channels), `random` gets **0.836 ± 0.039 Point-adj F1** vs. **0.010 ± 0.002 Point F1** (inflation **+0.826**).
+- **Matched thresholds matter for Telemanom:** Under the shared `q=0.995` training-quantile rule, `telemanom` achieves the **highest Point F1** (**0.342 ± 0.006** SMAP, **0.204 ± 0.007** MSL) and **0.918 / 0.806 Event Recall**, whereas under its default whole-series `dynamic_threshold` (`threshold_window=None`, `prune_p=0.13`) its recall drops to **0.217 / 0.241** (**0.139 ± 0.098 PA-F1** SMAP, **0.314 ± 0.041 PA-F1** MSL; **0.473 / 0.401 AUC-PR**). Note that `TelemanomLSTM` is a 1-step-ahead PyTorch re-implementation rather than a port of `khundman/telemanom` (see [docs/RESULTS.md](docs/RESULTS.md) §6).
+- **Circular-shift null audit ([audit.py](src/telemetryaudit/audit.py)):** Shifting each channel's alarms by random offsets (`telemetryaudit audit`, 1,000 shifts, Seed 0) preserves alarm count and fragmentation while breaking temporal alignment. All 5 real detectors beat the null on `Point F1` and `Event F1` (`p ≤ 0.013`), while `random` fails on every metric (`p = 0.588` SMAP PA-F1, `p = 0.520` MSL PA-F1) and `zscore` on MSL fails the null under PA-F1 (`p = 0.660`). Because SMAP/MSL anomalies are heavily concentrated in the second half of test series (**95.6%** SMAP, **80.5%** MSL), `audit.py` also provides `positional_baseline` and local `max_shift` audits.
 
 ![Random detector vs alarm rate](docs/random_rate_curve.png)
 
@@ -98,15 +99,16 @@ more anomalous, one value per row), optionally `_fit(train)` and `predict(...)`,
 
 ```
 src/telemetryaudit/
-  metrics.py            point / point-adjust / event-wise / false alarms / AUC-PR / oracle
+  metrics.py            point / point-adjust / PA%K / event-wise / false alarms / AUC-PR / oracle
+  audit.py              circular-shift null-model audit & positional baseline
   models/baselines.py   random, persistence, z-score, EWMA, Isolation Forest
   models/telemanom.py   LSTM predictor + smoothing + dynamic thresholding
   models/thresholding.py  Hundman-style nonparametric thresholding and pruning
   data/                 synthetic, SMAP/MSL, generic table (ESA-ADB-style) loaders
   evaluate.py report.py replay.py cli.py
-tests/                  metric correctness (incl. random-scorer inflation), thresholding, data, baselines
+tests/                  metric correctness (incl. random-scorer inflation & PA%K), audit, thresholding, data, baselines
 docs/METHODOLOGY.md     protocol, threshold policy, limitations
-scripts/                download script, toy sine-wave LSTM
+scripts/                download script, bootstrap CIs, null/rate plots, toy sine-wave LSTM
 ```
 
 ## Roadmap (suggested order)
@@ -122,8 +124,9 @@ scripts/                download script, toy sine-wave LSTM
 This repository is a **re-evaluation study** that replicates a known critique of point-adjust evaluation on spacecraft telemetry rather than proposing a new detector or discovering a new metric flaw:
 
 * **Telemanom & SMAP/MSL:** Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 (`arXiv:1802.04431`).
-* **Point-adjust critique:** Kim et al., *Towards a Rigorous Evaluation of Time-Series Anomaly Detection*, AAAI 2022 — showed that point-adjust inflates random and trivial detectors to state-of-the-art F1; our SMAP/MSL results replicate this effect.
-* **Metric taxonomies & range-based alternatives:** Tatbul et al., *Precision and Recall for Time Series*, NeurIPS 2018; Garg et al., *An Evaluation of Anomaly Detection and Diagnosis in Multivariate Time Series*, IEEE TKDE 2022; Paparrizos et al., *Volume Under the Surface: A New Accuracy Evaluation Measure for Time-Series Anomaly Detection* (VUS-PR), VLDB 2022.
+* **Point-adjust & PA%K critique:** Kim et al., *Towards a Rigorous Evaluation of Time-Series Anomaly Detection*, AAAI 2022 — showed that point-adjust inflates random and trivial detectors to state-of-the-art F1 and proposed `PA%K` (`point_adjust_k` in `metrics.py`); our SMAP/MSL results replicate this inflation effect.
+* **SMAP/MSL benchmark flaws:** Wu & Keogh, *Current Time Series Anomaly Detection Benchmarks are Flawed and are Creating the Illusion of Progress*, IEEE TKDE 2021 — critiques SMAP/MSL triviality, unrealistic anomaly density, and label quality.
+* **Comprehensive benchmark & metric taxonomies:** Schmidl et al., *Anomaly Detection in Time Series: A Comprehensive Evaluation* (TimeEval), VLDB 2022; Tatbul et al., *Precision and Recall for Time Series*, NeurIPS 2018; Garg et al., *An Evaluation of Anomaly Detection and Diagnosis in Multivariate Time Series*, IEEE TKDE 2022; Paparrizos et al., *Volume Under the Surface: A New Accuracy Evaluation Measure for Time-Series Anomaly Detection* (VUS-PR), VLDB 2022.
 * **Spacecraft benchmarks & OIPR:** Kotelnikov et al. / ESA-ADB benchmark paper (`arXiv:2406.17826`), which critiques SMAP/MSL's small size and label density and introduces OIPR / event-based evaluation on ESA satellite telemetry.
 
 ## License

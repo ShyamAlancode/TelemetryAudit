@@ -1,6 +1,6 @@
 import numpy as np
 
-from telemetryaudit.audit import circular_shift, null_audit
+from telemetryaudit.audit import circular_shift, null_audit, positional_baseline
 from telemetryaudit.metrics import evaluate_predictions
 
 
@@ -37,3 +37,12 @@ def test_perfect_predictions_get_significant_p():
     for m in ("pw_f1", "pa_f1", "ev_f1"):
         assert res[m]["p_value"] < 0.01
         assert res[m]["percentile"] == 100.0
+
+
+def test_local_shift_and_positional_baseline():
+    y = np.zeros(10_000, dtype=np.int8)
+    y[7000:7400] = 1
+    res = null_audit([y], [y.copy()], n_shifts=100, seed=0, max_shift=500)
+    assert res["pw_f1"]["p_value"] < 0.05
+    pos = positional_baseline([y], alarm_rate=0.01, frac_start=0.5, seed=0)
+    assert pos["pa_f1"] > pos["pw_f1"]

@@ -18,23 +18,40 @@ class Detector:
     name = "base"
     default_threshold_mode = "quantile"
 
-    def __init__(self, alert_quantile: float = 0.995, seed: int = 0, threshold_mode: str = "auto"):
+    def __init__(
+        self,
+        alert_quantile: float = 0.995,
+        seed: int = 0,
+        threshold_mode: str = "auto",
+        calib_frac: float = 0.2,
+    ):
         mode = self.default_threshold_mode if threshold_mode == "auto" else threshold_mode
         if mode not in {"quantile", "dynamic"}:
             raise ValueError(f"unknown threshold_mode '{mode}'")
         self.alert_quantile = alert_quantile
         self.seed = seed
         self.threshold_mode = mode
+        self.calib_frac = calib_frac
         self.target_cols: list[int] = [0]
         self.threshold_: float = float("inf")
 
     # -- public API -------------------------------------------------------------------
     def fit(self, series: Series) -> Detector:
         self.target_cols = list(series.target_cols)
-        self._fit(series.train)
-        if self.threshold_mode == "quantile":
-            train_scores = self.score(series.train)
-            self.threshold_ = float(np.quantile(train_scores, self.alert_quantile))
+        self._series_name = series.name
+        n_cal = int(len(series.train) * self.calib_frac) if self.threshold_mode == "quantile" else 0
+        # Hold out a trailing slice of train for threshold calibration so fitted models
+        # (e.g., iForest, LSTM) do not calibrate on their own in-sample scores.
+        if self.threshold_mode == "quantile" and n_cal >= 50 and len(series.train) - n_cal >= 100:
+            fit_data, cal_data = series.train[:-n_cal], series.train[-n_cal:]
+            self._fit(fit_data)
+            cal_scores = self.score(cal_data, context=fit_data)
+            self.threshold_ = float(np.quantile(cal_scores, self.alert_quantile))
+        else:
+            self._fit(series.train)
+            if self.threshold_mode == "quantile":
+                train_scores = self.score(series.train)
+                self.threshold_ = float(np.quantile(train_scores, self.alert_quantile))
         return self
 
     def score(self, X: np.ndarray, context: np.ndarray | None = None) -> np.ndarray:

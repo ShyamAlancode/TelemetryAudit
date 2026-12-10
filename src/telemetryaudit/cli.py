@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
+import subprocess
 from pathlib import Path
 
 from .audit import audit_to_markdown, null_audit
@@ -81,6 +83,7 @@ def cmd_run(args):
     (out / "results.md").write_text(md)
     plot_inflation(agg, out / "inflation.png", f"{args.dataset}: F1 under three metrics")
     cfg = {k: v for k, v in vars(args).items() if k != "func"}
+    cfg["provenance"] = _provenance()
     (out / "run_config.json").write_text(json.dumps(cfg, indent=2, default=str))
     print("\n" + md)
     print(f"Saved to {out}/ (results.md, results_summary.csv, results_raw.csv, inflation.png)")
@@ -103,6 +106,30 @@ def cmd_replay(args):
         print(f"Plot saved to {args.plot}")
 
 
+def _provenance() -> dict[str, str | None]:
+    import numpy as np
+    import sklearn
+
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL, text=True
+        ).strip()
+    except Exception:
+        commit = None
+    torch_ver = None
+    if torch_available():
+        import torch
+
+        torch_ver = torch.__version__
+    return {
+        "git_commit": commit,
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "scikit_learn": sklearn.__version__,
+        "torch": torch_ver,
+    }
+
+
 def _load_vec(path: str):
     import numpy as np
 
@@ -116,7 +143,9 @@ def cmd_audit(args):
         raise SystemExit("--labels and --preds must have the same number of files")
     y_trues = [_load_vec(p) for p in args.labels]
     y_preds = [_load_vec(p) for p in args.preds]
-    res = null_audit(y_trues, y_preds, n_shifts=args.n_shifts, seed=args.seed)
+    res = null_audit(
+        y_trues, y_preds, n_shifts=args.n_shifts, seed=args.seed, max_shift=args.max_shift
+    )
     print(audit_to_markdown(res, f"Circular-shift null audit ({args.n_shifts} shifts)"))
 
 
@@ -170,6 +199,8 @@ def main(argv=None):
     a.add_argument("--labels", nargs="+", required=True, help=".npy/.csv label vector file(s)")
     a.add_argument("--preds", nargs="+", required=True, help=".npy/.csv prediction vector file(s)")
     a.add_argument("--n-shifts", type=int, default=1000, help="number of random circular shifts")
+    a.add_argument("--max-shift", type=int, default=None,
+                   help="restrict shifts to [-max_shift, max_shift] for local null audit")
     a.add_argument("--seed", type=int, default=0)
     a.set_defaults(func=cmd_audit)
 

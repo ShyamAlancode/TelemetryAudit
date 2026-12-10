@@ -143,4 +143,18 @@ def test_smap_msl_dedup_channels(tmp_path):
     }).to_csv(tmp_path / "labeled_anomalies.csv", index=False)
     assert len(load_smap_msl(tmp_path, spacecraft="SMAP")) == 2
     dedup = load_smap_msl(tmp_path, spacecraft="SMAP", dedup_channels=True)
-    assert len(dedup) == 1 and dedup[0].labels.sum() == 11
+    # Union of [10..20] (11 pts) and [30..40] (11 pts) = 22 pts
+    assert len(dedup) == 1 and dedup[0].labels.sum() == 22
+
+
+def test_random_scorer_distinct_streams_for_equal_length_channels():
+    from telemetryaudit import Series
+
+    X = np.zeros((200, 1), dtype=np.float32)
+    Xt = np.zeros((300, 1), dtype=np.float32)
+    y = np.zeros(300, dtype=np.int8)
+    s1 = Series("chan-A", X, Xt, y)
+    s2 = Series("chan-B", X, Xt, y)
+    d1 = RandomScorer(seed=0).fit(s1)
+    d2 = RandomScorer(seed=0).fit(s2)
+    assert not np.allclose(d1.score(s1.test), d2.score(s2.test))

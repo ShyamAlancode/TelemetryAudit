@@ -53,7 +53,16 @@ def load_smap_msl(
     if channels is not None:
         df = df[df["chan_id"].isin(channels)]
     if dedup_channels:
-        df = df.drop_duplicates(subset=["chan_id"], keep="first")
+        # Merge anomaly_sequences across duplicate chan_id rows (e.g. P-2) into a union.
+        grouped = []
+        for cid, grp in df.groupby("chan_id", sort=False):
+            first = grp.iloc[0].copy()
+            seqs = []
+            for raw in grp["anomaly_sequences"]:
+                seqs.extend(ast.literal_eval(raw))
+            first["anomaly_sequences"] = repr(seqs)
+            grouped.append(first)
+        df = pd.DataFrame(grouped).reset_index(drop=True)
     if limit is not None:
         df = df.head(limit)
     if df.empty:

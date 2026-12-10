@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import zlib
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
@@ -17,8 +19,10 @@ class RandomScorer(Detector):
     name = "random"
 
     def score(self, X, context=None):
-        # Seeded by length so that train/test calls differ but runs are reproducible.
-        rng = np.random.default_rng(self.seed * 1_000_003 + len(X))
+        # Include series name hash so channels of identical length get independent streams.
+        name = getattr(self, "_series_name", "")
+        name_hash = zlib.crc32(name.encode("utf-8"))
+        rng = np.random.default_rng((self.seed * 1_000_003 + len(X)) ^ name_hash)
         return rng.random(len(X))
 
 

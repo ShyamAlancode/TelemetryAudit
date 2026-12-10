@@ -30,8 +30,15 @@ def null_audit(
     n_shifts: int = 1000,
     seed: int = 0,
     metrics: Sequence[str] = ("pw_f1", "pa_f1", "ev_f1"),
+    max_shift: int | None = None,
 ) -> dict[str, dict[str, float]]:
-    """Compare observed metrics against ``n_shifts`` random circular shifts of ``y_pred_list``."""
+    """Compare observed metrics against ``n_shifts`` random circular shifts of ``y_pred_list``.
+
+    If ``max_shift`` is given, offsets are drawn from ``[-max_shift, max_shift]`` (local
+    circular shifts) rather than ``[0, len(p))`` to test sensitivity to positional
+    concentration of anomalies. Note that the minimum achievable ``p_value`` is
+    ``1 / (n_shifts + 1)`` (e.g., ``0.0010`` when ``n_shifts=1000``).
+    """
     if n_shifts < 1:
         raise ValueError("n_shifts must be >= 1")
     if len(y_true_list) != len(y_pred_list):
@@ -44,10 +51,16 @@ def null_audit(
     rng = np.random.default_rng(seed)
     null_samples: dict[str, list[float]] = {m: [] for m in metrics}
     for _ in range(n_shifts):
-        shifted = [
-            circular_shift(p, int(rng.integers(0, len(p)))) if len(p) > 0 else p
-            for p in y_preds
-        ]
+        shifted = []
+        for p in y_preds:
+            if len(p) == 0:
+                shifted.append(p)
+            elif max_shift is not None:
+                bound = min(int(max_shift), len(p) - 1)
+                off = int(rng.integers(-bound, bound + 1)) if bound > 0 else 0
+                shifted.append(circular_shift(p, off))
+            else:
+                shifted.append(circular_shift(p, int(rng.integers(0, len(p)))))
         res = evaluate_predictions(y_trues, shifted)
         for m in metrics:
             null_samples[m].append(res[m])
@@ -64,6 +77,31 @@ def null_audit(
             "p_value": float((np.sum(arr >= obs) + 1) / (n_shifts + 1)),
         }
     return out
+
+
+def positional_baseline(
+    y_true_list: Sequence[np.ndarray],
+    alarm_rate: float = 0.005,
+    frac_start: float = 0.5,
+    seed: int = 0,
+) -> dict[str, float]:
+    """Evaluate a positional-prior random baseline that only alarms after ``frac_start``.
+
+    Tests whether concentrating random alarms in the late portion of each test series
+    inflates metrics or beats uniform circular-shift nulls without any signal modeling.
+    """
+    rng = np.random.default_rng(seed)
+    preds = []
+    for y in y_true_list:
+        n = len(y)
+        p = np.zeros(n, dtype=np.int8)
+        start = int(n * frac_start)
+        if n > start:
+            # Concentrate the same total expected alarm budget into [start, n)
+            eff_rate = min(1.0, alarm_rate / max(1.0 - frac_start, 1e-6))
+            p[start:] = (rng.random(n - start) < eff_rate).astype(np.int8)
+        preds.append(p)
+    return evaluate_predictions(y_true_list, preds)
 
 
 def audit_to_markdown(results: dict[str, dict[str, float]], title: str = "") -> str:

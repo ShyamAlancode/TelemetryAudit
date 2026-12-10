@@ -5,7 +5,9 @@ from telemetryaudit.metrics import (
     bootstrap_channel_ci,
     evaluate_predictions,
     oracle_f1,
+    pa_k_f1,
     point_adjust,
+    point_adjust_k,
     segments,
     series_counts,
     summarize_counts,
@@ -128,3 +130,11 @@ def test_bootstrap_channel_ci_brackets_observed():
     for k in ("pw_f1", "pa_f1", "ev_f1"):
         lo, hi = cis[k]
         assert 0.0 <= lo <= obs[k] <= hi <= 1.0
+
+
+def test_pa_k_bridges_point_adjust_and_pointwise():
+    y = np.array([0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0])
+    p = np.array([0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0])  # seg1: 25%, seg2: 50%
+    assert point_adjust_k(y, p, k=0.5).tolist() == [0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0]
+    assert point_adjust_k(y, p, k=1.0).tolist() == p.tolist()
+    assert pa_k_f1([y], [p], k=0.2) >= pa_k_f1([y], [p], k=0.5) >= pa_k_f1([y], [p], k=1.0)
