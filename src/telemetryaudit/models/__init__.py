@@ -3,6 +3,7 @@ from .baselines import (
     EWMAResidual,
     IsolationForestDetector,
     LastValuePersistence,
+    PositionalBaseline,
     RandomScorer,
     RollingZScore,
 )
@@ -11,6 +12,7 @@ from .thresholding import dynamic_threshold, find_epsilon
 
 MODEL_REGISTRY = {
     "random": RandomScorer,
+    "positional": PositionalBaseline,
     "persistence": LastValuePersistence,
     "zscore": RollingZScore,
     "ewma": EWMAResidual,
@@ -24,6 +26,7 @@ __all__ = [
     "EWMAResidual",
     "IsolationForestDetector",
     "LastValuePersistence",
+    "PositionalBaseline",
     "RandomScorer",
     "RollingZScore",
     "TelemanomLSTM",

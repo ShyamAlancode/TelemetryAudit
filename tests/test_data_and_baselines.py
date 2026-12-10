@@ -141,8 +141,8 @@ def test_smap_msl_dedup_channels(tmp_path):
         "anomaly_sequences": ["[[10, 20]]", "[[30, 40]]"],
         "class": ["[point]", "[point]"], "num_values": [200, 200],
     }).to_csv(tmp_path / "labeled_anomalies.csv", index=False)
-    assert len(load_smap_msl(tmp_path, spacecraft="SMAP")) == 2
-    dedup = load_smap_msl(tmp_path, spacecraft="SMAP", dedup_channels=True)
+    assert len(load_smap_msl(tmp_path, spacecraft="SMAP", dedup_channels=False)) == 2
+    dedup = load_smap_msl(tmp_path, spacecraft="SMAP")
     # Union of [10..20] (11 pts) and [30..40] (11 pts) = 22 pts
     assert len(dedup) == 1 and dedup[0].labels.sum() == 22
 

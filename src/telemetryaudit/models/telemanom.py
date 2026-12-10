@@ -67,6 +67,7 @@ def _build_lstm(n_in: int, n_out: int, hidden: int, layers: int, dropout: float)
 class TelemanomLSTM(Detector):
     name = "telemanom"
     default_threshold_mode = "dynamic"
+    needs_heldout_calib = True
 
     def __init__(
         self,

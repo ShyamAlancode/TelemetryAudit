@@ -26,6 +26,26 @@ class RandomScorer(Detector):
         return rng.random(len(X))
 
 
+class PositionalBaseline(Detector):
+    """Signal-free positional prior: alarms only in the second half of the series."""
+
+    name = "positional"
+
+    def __init__(self, frac_start: float = 0.5, **kw):
+        super().__init__(**kw)
+        self.frac_start = frac_start
+
+    def score(self, X, context=None):
+        name = getattr(self, "_series_name", "")
+        name_hash = zlib.crc32(name.encode("utf-8"))
+        rng = np.random.default_rng((self.seed * 1_000_003 + len(X)) ^ name_hash ^ 0x5A5A5A5A)
+        scores = np.zeros(len(X), dtype=np.float64)
+        start = int(len(X) * self.frac_start)
+        if len(X) > start:
+            scores[start:] = rng.random(len(X) - start)
+        return scores
+
+
 class LastValuePersistence(Detector):
     """Score = |x_t - x_{t-1}|, scaled by the training std of the differences."""
 
@@ -99,6 +119,7 @@ class IsolationForestDetector(Detector):
     """Isolation Forest on sliding windows of the target channel(s)."""
 
     name = "iforest"
+    needs_heldout_calib = True
 
     def __init__(self, window: int = 10, n_estimators: int = 100, max_train: int = 20000, **kw):
         super().__init__(**kw)

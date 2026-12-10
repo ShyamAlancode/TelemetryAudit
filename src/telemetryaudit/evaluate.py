@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -15,8 +16,9 @@ from .models.base import Detector
 ModelFactory = Callable[[int], Detector]  # seed -> fresh detector
 
 METRIC_COLS = [
-    "pw_f1", "pa_f1", "pa_inflation", "ev_precision", "ev_recall", "ev_f1",
-    "fa_per_1k", "auc_pr", "oracle_pw_f1", "oracle_pa_f1",
+    "pw_f1", "pa_f1", "pa20_f1", "pa50_f1", "pa_inflation",
+    "ev_precision", "ev_recall", "ev_f1", "fa_per_1k",
+    "auc_pr", "oracle_pw_f1", "oracle_pa_f1",
 ]
 
 
@@ -25,14 +27,20 @@ def evaluate_model(
     series_list: Sequence[Series],
     seed: int = 0,
     progress: Callable[[str], None] | None = None,
+    save_preds_dir: str | Path | None = None,
 ) -> dict[str, float]:
     """Fit one fresh detector per series (as Telemanom does), score, threshold, evaluate."""
     counts, aps, o_pw, o_pa = [], [], [], []
+    pdir = Path(save_preds_dir) if save_preds_dir is not None else None
+    if pdir is not None:
+        pdir.mkdir(parents=True, exist_ok=True)
     for i, s in enumerate(series_list):
         det = factory(seed)
         det.fit(s)
         scores = det.score(s.test, context=s.train)
         pred = det.predict(s, scores)
+        if pdir is not None:
+            np.save(pdir / f"{s.name}.npy", pred)
         counts.append(series_counts(s.labels, pred))
         ap = auc_pr(s.labels, scores)
         if not np.isnan(ap):
@@ -54,15 +62,24 @@ def run_experiment(
     factories: dict[str, ModelFactory],
     seeds: Sequence[int] = (0,),
     verbose: bool = True,
+    save_preds_root: str | Path | None = None,
 ) -> pd.DataFrame:
     """Returns one row per (model, seed)."""
     rows = []
+    if save_preds_root is not None:
+        ldir = Path(save_preds_root) / "labels"
+        ldir.mkdir(parents=True, exist_ok=True)
+        for s in series_list:
+            np.save(ldir / f"{s.name}.npy", s.labels)
     for name, factory in factories.items():
         for seed in seeds:
             t0 = time.time()
             if verbose:
                 print(f"== {name} (seed {seed})")
-            res = evaluate_model(factory, series_list, seed, print if verbose else None)
+            pdir = Path(save_preds_root) / "preds" / f"{name}_seed{seed}" if save_preds_root else None
+            res = evaluate_model(
+                factory, series_list, seed, print if verbose else None, save_preds_dir=pdir
+            )
             res.update(model=name, seed=seed, seconds=round(time.time() - t0, 1))
             rows.append(res)
     cols = ["model", "seed", *METRIC_COLS, "pw_precision", "pw_recall",

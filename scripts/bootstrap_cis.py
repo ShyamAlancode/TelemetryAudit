@@ -1,4 +1,4 @@
-"""Compute 95% channel-level bootstrap CIs and raw segment counts for SMAP/MSL."""
+"""Compute 95% channel-level bootstrap CIs, PA%K, raw segment counts, and paired diffs."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from telemetryaudit.data import load_smap_msl
 from telemetryaudit.metrics import (
     bootstrap_channel_ci,
     merge_counts,
+    paired_bootstrap_diff,
     series_counts,
     summarize_counts,
 )
@@ -16,12 +17,16 @@ from telemetryaudit.models import MODEL_REGISTRY, torch_available
 
 def run_dataset(data_root: str, spacecraft: str, threshold_mode: str = "auto", seed: int = 0):
     series = load_smap_msl(data_root, spacecraft=spacecraft)
-    models = ["random", "persistence", "zscore", "ewma", "iforest"]
+    models = ["random", "positional", "persistence", "zscore", "ewma", "iforest"]
     if torch_available():
         models.append("telemanom")
     print(f"\n### {spacecraft} ({len(series)} series, threshold={threshold_mode})")
-    print("| Model | PW F1 (95% CI) | PA F1 (95% CI) | Ev F1 (95% CI) | True hits | Pred hits |")
-    print("|---|---|---|---|---:|---:|")
+    print(
+        "| Model | PW F1 (95% CI) | PA F1 (95% CI) | PA%20 F1 (95% CI) | PA%50 F1 (95% CI) "
+        "| Ev F1 (95% CI) | True hits | Pred hits |"
+    )
+    print("|---|---|---|---|---|---|---:|---:|")
+    per_model_counts = {}
     for name in models:
         cls = MODEL_REGISTRY[name]
         counts = []
@@ -30,6 +35,7 @@ def run_dataset(data_root: str, spacecraft: str, threshold_mode: str = "auto", s
             sc = det.score(s.test, context=s.train)
             pred = det.predict(s, sc)
             counts.append(series_counts(s.labels, pred))
+        per_model_counts[name] = counts
         tot = merge_counts(counts)
         obs = summarize_counts(tot)
         ci = bootstrap_channel_ci(counts, n_boot=1000, seed=seed)
@@ -39,10 +45,24 @@ def run_dataset(data_root: str, spacecraft: str, threshold_mode: str = "auto", s
             return f"{obs[k]:.3f} [{lo:.3f}, {hi:.3f}]"
 
         print(
-            f"| {name} | {fmt('pw_f1')} | {fmt('pa_f1')} | {fmt('ev_f1')} | "
+            f"| {name} | {fmt('pw_f1')} | {fmt('pa_f1')} | {fmt('pa20_f1')} | "
+            f"{fmt('pa50_f1')} | {fmt('ev_f1')} | "
             f"{tot['ev_true_hit']}/{tot['ev_true_total']} | "
             f"{tot['ev_pred_hit']}/{tot['ev_pred_total']} |"
         )
+
+    print(f"\n#### {spacecraft} Paired Bootstrap Differences (95% CI, same resampled channels)")
+    print("| Comparison | Metric | Diff (A - B) [95% CI] |")
+    print("|---|---|---|")
+    for ref in ("random", "positional"):
+        for name in models:
+            if name in ("random", "positional") and name == ref:
+                continue
+            for metric in ("pw_f1", "ev_f1"):
+                d, lo, hi = paired_bootstrap_diff(
+                    per_model_counts[name], per_model_counts[ref], metric=metric, seed=seed
+                )
+                print(f"| {name} - {ref} | {metric} | {d:+.3f} [{lo:+.3f}, {hi:+.3f}] |")
 
 
 def main():

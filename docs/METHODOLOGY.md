@@ -10,16 +10,18 @@ comparable to pooled micro-averaged F1.
 Repeat for several seeds; report mean ± sample std (`ddof=1` in `aggregate()`). Note that deterministic baselines (`persistence`, `zscore`, `ewma`) have zero seed variance (`std = 0`); real uncertainty is across channels, quantified via `bootstrap_channel_ci` (`scripts/bootstrap_cis.py`).
 
 ## Dataset notes (SMAP/MSL)
-* `load_smap_msl` iterates over rows in `labeled_anomalies.csv`.
-  * **SMAP:** `55` rows across `54` unique `chan_id`s (`444,035` total test steps, `57,043` anomalous steps = `12.85%`, `69` anomaly segments; `95.6%` of anomalous steps fall in the second half of test series). `P-2` (`8,209` test steps) appears twice with two different `anomaly_sequences` (`[[5350, 6575]]` and `[[5300, 6420]]`); passing `--dedup-channels` merges duplicate `chan_id` rows into a union label vector (`54` series, `435,826` test steps).
+* `load_smap_msl` defaults to `dedup_channels=True` (pass `--no-dedup-channels` to keep raw CSV rows).
+  * **SMAP:** `54` unique `chan_id`s (`435,826` total test steps, `55,972` anomalous steps = `12.84%`, `68` anomaly segments; `95.6%` of anomalous steps fall in the second half of test series). In `labeled_anomalies.csv`, `P-2` (`8,209` test steps) appears twice with overlapping `anomaly_sequences` (`[[5350, 6575]]` and `[[5300, 6420]]`), which `dedup_channels=True` merges into a single union label vector (`55` rows / `444,035` steps / `69` segments if `--no-dedup-channels` is passed).
   * **MSL:** `27` unique channels (`73,729` total test steps, `7,766` anomalous steps = `10.53%`, `36` anomaly segments; `80.5%` of anomalous steps fall in the second half of test series).
 
 ## Thresholding policy (important for fairness)
 * All baselines share one label-free rule: alarm when score > the `alert_quantile`
-  (default 0.995) of calibration scores. To avoid in-sample bias for fitted models
-  (`iforest`, `telemanom` in quantile mode), `Detector.fit` holds out the trailing
-  `calib_frac=0.2` of `series.train` for threshold calibration whenever `train` is
-  sufficiently long (`n_cal >= 50` and `n_fit >= 100`).
+  (default 0.995) of calibration scores. Models that fit parameters on `train`
+  (`needs_heldout_calib = True` on `IsolationForestDetector` and `TelemanomLSTM`) hold
+  out the trailing `calib_frac=0.2` of `series.train` for quantile calibration so they
+  do not calibrate on in-sample scores. Non-fitted models (`random`, `positional`,
+  `persistence`, `zscore`, `ewma`) calibrate on full `series.train` so finite-sample
+  quantile variance does not inflate their alarm rate above `1 - alert_quantile`.
 * Telemanom uses its own nonparametric dynamic thresholding + pruning on the smoothed
   prediction errors (`models/thresholding.py`).
 * `oracle_*_f1` columns use labels to pick the best threshold. They are upper bounds, not

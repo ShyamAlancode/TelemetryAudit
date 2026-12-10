@@ -17,6 +17,8 @@ from .metrics import segments
 TABLE_COLS = [
     ("pw_f1", "Point F1"),
     ("pa_f1", "Point-adj F1"),
+    ("pa20_f1", "PA%20 F1"),
+    ("pa50_f1", "PA%50 F1"),
     ("pa_inflation", "Inflation (PA - PW)"),
     ("ev_precision", "Event P"),
     ("ev_recall", "Event R"),

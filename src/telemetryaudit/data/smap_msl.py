@@ -43,7 +43,7 @@ def load_smap_msl(
     spacecraft: str | None = None,
     channels: list[str] | None = None,
     limit: int | None = None,
-    dedup_channels: bool = False,
+    dedup_channels: bool = True,
 ) -> list[Series]:
     """Load channels. ``spacecraft`` in {"SMAP", "MSL", None(both)}."""
     csv_path, arrays_root = _find_paths(root)

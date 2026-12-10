@@ -28,7 +28,7 @@ from .models import MODEL_REGISTRY, torch_available
 from .replay import replay
 from .report import plot_inflation, plot_replay, to_markdown
 
-DEFAULT_MODELS = ["random", "persistence", "zscore", "ewma", "iforest"]
+DEFAULT_MODELS = ["random", "positional", "persistence", "zscore", "ewma", "iforest"]
 
 
 def _load(args):
@@ -37,7 +37,10 @@ def _load(args):
     if args.dataset in {"smap", "msl", "smap_msl"}:
         sc = {"smap": "SMAP", "msl": "MSL"}.get(args.dataset)
         return load_smap_msl(
-            args.data_root, spacecraft=sc, limit=args.limit, dedup_channels=args.dedup_channels
+            args.data_root,
+            spacecraft=sc,
+            limit=args.limit,
+            dedup_channels=not args.no_dedup_channels,
         )
     if args.dataset == "csv":
         if not args.csv or not args.label_col:
@@ -73,10 +76,15 @@ def cmd_run(args):
     print(f"Loaded {len(series)} series "
           f"({sum(len(s.test) for s in series)} test steps, "
           f"{int(sum(s.labels.sum() for s in series))} anomalous steps)")
-    df = run_experiment(series, _factories(args.models, args), seeds=args.seeds)
-    agg = aggregate(df)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    df = run_experiment(
+        series,
+        _factories(args.models, args),
+        seeds=args.seeds,
+        save_preds_root=out if getattr(args, "save_preds", False) else None,
+    )
+    agg = aggregate(df)
     df.to_csv(out / "results_raw.csv", index=False)
     agg.to_csv(out / "results_summary.csv", index=False)
     md = to_markdown(agg, f"{args.dataset}: {len(series)} series, seeds={list(args.seeds)}")
@@ -114,7 +122,7 @@ def _provenance() -> dict[str, str | None]:
         commit = subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL, text=True
         ).strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         commit = None
     torch_ver = None
     if torch_available():
@@ -154,8 +162,8 @@ def _common(p):
                    choices=["synthetic", "smap", "msl", "smap_msl", "csv"])
     p.add_argument("--data-root", default="data", help="SMAP/MSL folder")
     p.add_argument("--limit", type=int, default=None, help="max number of channels")
-    p.add_argument("--dedup-channels", action="store_true",
-                   help="drop duplicate chan_id rows in SMAP/MSL (e.g. P-2)")
+    p.add_argument("--no-dedup-channels", action="store_true",
+                   help="keep duplicate chan_id rows in SMAP/MSL (e.g. P-2) instead of merging")
     p.add_argument("--n-channels", type=int, default=8, help="synthetic channels")
     p.add_argument("--data-seed", type=int, default=0)
     p.add_argument("--csv", nargs="+", help="csv/parquet table(s) for --dataset csv")
@@ -180,6 +188,8 @@ def main(argv=None):
     _common(r)
     r.add_argument("--models", nargs="+", default=DEFAULT_MODELS)
     r.add_argument("--seeds", nargs="+", type=int, default=[0])
+    r.add_argument("--save-preds", action="store_true",
+                   help="save labels/ and preds/ .npy vectors under --out for `telemetryaudit audit`")
     r.set_defaults(func=cmd_run)
 
     d = sub.add_parser("demo", help="quick run on synthetic data (no downloads, no torch)")

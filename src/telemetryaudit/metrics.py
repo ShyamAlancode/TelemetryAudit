@@ -34,6 +34,8 @@ from sklearn.metrics import average_precision_score
 COUNT_KEYS = (
     "pw_tp", "pw_fp", "pw_fn",
     "pa_tp", "pa_fp", "pa_fn",
+    "pa20_tp", "pa20_fp", "pa20_fn",
+    "pa50_tp", "pa50_fp", "pa50_fn",
     "ev_true_total", "ev_true_hit",
     "ev_pred_total", "ev_pred_hit",
     "n_steps",
@@ -118,6 +120,8 @@ def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
 
     pw_tp, pw_fp, pw_fn = _point_counts(y, p)
     pa_tp, pa_fp, pa_fn = _point_counts(y, point_adjust(y, p))
+    pa20_tp, pa20_fp, pa20_fn = _point_counts(y, point_adjust_k(y, p, k=0.2))
+    pa50_tp, pa50_fp, pa50_fn = _point_counts(y, point_adjust_k(y, p, k=0.5))
 
     true_segs = segments(y)
     pred_segs = segments(p)
@@ -127,6 +131,8 @@ def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
     return {
         "pw_tp": pw_tp, "pw_fp": pw_fp, "pw_fn": pw_fn,
         "pa_tp": pa_tp, "pa_fp": pa_fp, "pa_fn": pa_fn,
+        "pa20_tp": pa20_tp, "pa20_fp": pa20_fp, "pa20_fn": pa20_fn,
+        "pa50_tp": pa50_tp, "pa50_fp": pa50_fp, "pa50_fn": pa50_fn,
         "ev_true_total": len(true_segs), "ev_true_hit": true_hit,
         "ev_pred_total": len(pred_segs), "ev_pred_hit": pred_hit,
         "n_steps": int(y.size),
@@ -144,6 +150,8 @@ def merge_counts(counts: Iterable[dict[str, int]]) -> dict[str, int]:
 def summarize_counts(c: dict[str, int]) -> dict[str, float]:
     pw_p, pw_r, pw_f = _prf(c["pw_tp"], c["pw_fp"], c["pw_fn"])
     pa_p, pa_r, pa_f = _prf(c["pa_tp"], c["pa_fp"], c["pa_fn"])
+    _, _, pa20_f = _prf(c.get("pa20_tp", 0), c.get("pa20_fp", 0), c.get("pa20_fn", 0))
+    _, _, pa50_f = _prf(c.get("pa50_tp", 0), c.get("pa50_fp", 0), c.get("pa50_fn", 0))
     ev_r = c["ev_true_hit"] / c["ev_true_total"] if c["ev_true_total"] else 0.0
     ev_p = c["ev_pred_hit"] / c["ev_pred_total"] if c["ev_pred_total"] else 0.0
     false_segs = c["ev_pred_total"] - c["ev_pred_hit"]
@@ -151,6 +159,7 @@ def summarize_counts(c: dict[str, int]) -> dict[str, float]:
     return {
         "pw_precision": pw_p, "pw_recall": pw_r, "pw_f1": pw_f,
         "pa_precision": pa_p, "pa_recall": pa_r, "pa_f1": pa_f,
+        "pa20_f1": pa20_f, "pa50_f1": pa50_f,
         "ev_precision": ev_p, "ev_recall": ev_r, "ev_f1": f1_from_pr(ev_p, ev_r),
         "fa_per_1k": fa,
         "pa_inflation": pa_f - pw_f,
@@ -178,7 +187,7 @@ def bootstrap_channel_ci(
     rng = np.random.default_rng(seed)
     n = len(counts)
     keys = (
-        "pw_f1", "pa_f1", "pa_inflation",
+        "pw_f1", "pa_f1", "pa20_f1", "pa50_f1", "pa_inflation",
         "ev_precision", "ev_recall", "ev_f1", "fa_per_1k",
     )
     samples: dict[str, list[float]] = {k: [] for k in keys}
@@ -193,6 +202,32 @@ def bootstrap_channel_ci(
         k: (float(np.percentile(v, lo_q)), float(np.percentile(v, hi_q)))
         for k, v in samples.items()
     }
+
+
+def paired_bootstrap_diff(
+    counts_a: Sequence[dict[str, int]],
+    counts_b: Sequence[dict[str, int]],
+    metric: str = "ev_f1",
+    n_boot: int = 1000,
+    ci: float = 0.95,
+    seed: int = 0,
+) -> tuple[float, float, float]:
+    """Paired channel-level bootstrap CI for ``metric(A) - metric(B)``."""
+    if len(counts_a) != len(counts_b) or not counts_a:
+        raise ValueError("counts_a and counts_b must be non-empty and have the same length")
+    obs_diff = summarize_counts(merge_counts(counts_a))[metric] - summarize_counts(merge_counts(counts_b))[metric]
+    rng = np.random.default_rng(seed)
+    n = len(counts_a)
+    diffs = []
+    for _ in range(n_boot):
+        idx = rng.integers(0, n, size=n)
+        a_val = summarize_counts(merge_counts(counts_a[i] for i in idx))[metric]
+        b_val = summarize_counts(merge_counts(counts_b[i] for i in idx))[metric]
+        diffs.append(a_val - b_val)
+    alpha = (1.0 - ci) / 2.0
+    lo = float(np.percentile(diffs, 100.0 * alpha))
+    hi = float(np.percentile(diffs, 100.0 * (1.0 - alpha)))
+    return float(obs_diff), lo, hi
 
 
 # --------------------------------------------------------------------------- threshold-free
