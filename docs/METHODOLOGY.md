@@ -11,7 +11,7 @@ Repeat for several seeds; report mean ± sample std (`ddof=1` in `aggregate()`).
 
 ## Dataset notes (SMAP/MSL)
 * `load_smap_msl` defaults to `dedup_channels=True` (pass `--no-dedup-channels` to keep raw CSV rows).
-  * **SMAP:** `54` unique `chan_id`s (`435,826` total test steps, `55,972` anomalous steps = `12.84%`, `68` anomaly segments; `95.6%` of anomalous steps fall in the second half of test series). In `labeled_anomalies.csv`, `P-2` (`8,209` test steps) appears twice with overlapping `anomaly_sequences` (`[[5350, 6575]]` and `[[5300, 6420]]`), which `dedup_channels=True` merges into a single union label vector (`55` rows / `444,035` steps / `69` segments if `--no-dedup-channels` is passed).
+  * **SMAP:** `54` unique `chan_id`s (`435,826` total test steps, `55,972` anomalous steps = `12.84%`, `68` anomaly segments; `95.5%` of anomalous steps fall in the second half of test series; reproduced by `scripts/dataset_stats.py`). In `labeled_anomalies.csv`, `P-2` (`8,209` test steps) appears twice with overlapping `anomaly_sequences` (`[[5350, 6575]]` and `[[5300, 6420]]`), which `dedup_channels=True` merges into a single union label vector (`55` rows / `444,035` steps / `69` segments / `95.6%` late if `--no-dedup-channels` is passed).
   * **MSL:** `27` unique channels (`73,729` total test steps, `7,766` anomalous steps = `10.53%`, `36` anomaly segments; `80.5%` of anomalous steps fall in the second half of test series).
 
 ## Thresholding policy (important for fairness)
@@ -28,10 +28,9 @@ Repeat for several seeds; report mean ± sample std (`ddof=1` in `aggregate()`).
   deployable results, and exist to separate "bad scores" from "bad thresholds".
 
 ## Metrics (see `metrics.py` docstring for definitions)
-point-wise F1, point-adjusted F1, PA%K F1 (`point_adjust_k` / `pa_k_f1`), event precision / recall / F1, false alarms per 1,000 test steps, AUC-PR (threshold-free), oracle F1.
+point-wise F1, point-adjusted F1, PA%K F1 (`point_adjust_k` / `pa_k_f1`), PA%K AUC (`pa_k_auc`), event precision / recall / F1, overlap-weighted event precision / F1 (`w_ev_precision`, `w_ev_f1`), false alarms per 1,000 test steps, AUC-PR (threshold-free), oracle F1.
 
-Event precision counts a predicted segment as correct if it overlaps any true segment, so
-it is sensitive to how alarms fragment; read it together with false alarms per 1k steps.
+Unweighted event precision counts a predicted segment as correct if it overlaps any true segment, so a single all-1s alarm (`always_on`) gets `Event F1 = 1.0` with `0` false alarms. `w_ev_precision` weights each predicted segment by its actual overlap fraction with true anomalies, eliminating that loophole. Note also that `positional` and `late_only` are **benchmark diagnostics** informed by the dataset's late-anomaly skew, not deployable baselines.
 
 ## Null-model audit (`audit.py`)
 `null_audit` compares observed metrics against `n_shifts` random circular shifts of each channel's binary predictions (`p_value` floor is `1 / (n_shifts + 1)`, e.g. `0.0010` for 1,000 shifts). Because SMAP/MSL anomalies are heavily concentrated late in the test series, `null_audit` also supports `max_shift` (local shifts) and `positional_baseline` (late-only random alarms).

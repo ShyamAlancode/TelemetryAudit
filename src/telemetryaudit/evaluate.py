@@ -10,15 +10,22 @@ import numpy as np
 import pandas as pd
 
 from .data.base import Series
-from .metrics import auc_pr, merge_counts, oracle_f1, series_counts, summarize_counts
+from .metrics import (
+    auc_pr,
+    merge_counts,
+    oracle_f1,
+    pa_k_auc,
+    series_counts,
+    summarize_counts,
+)
 from .models.base import Detector
 
 ModelFactory = Callable[[int], Detector]  # seed -> fresh detector
 
 METRIC_COLS = [
-    "pw_f1", "pa_f1", "pa20_f1", "pa50_f1", "pa_inflation",
-    "ev_precision", "ev_recall", "ev_f1", "fa_per_1k",
-    "auc_pr", "oracle_pw_f1", "oracle_pa_f1",
+    "pw_f1", "pa_f1", "pa20_f1", "pa50_f1", "pa_k_auc", "pa_inflation",
+    "ev_precision", "ev_recall", "ev_f1", "w_ev_precision", "w_ev_f1",
+    "fa_per_1k", "auc_pr", "oracle_pw_f1", "oracle_pa_f1",
 ]
 
 
@@ -30,7 +37,7 @@ def evaluate_model(
     save_preds_dir: str | Path | None = None,
 ) -> dict[str, float]:
     """Fit one fresh detector per series (as Telemanom does), score, threshold, evaluate."""
-    counts, aps, o_pw, o_pa = [], [], [], []
+    counts, aps, o_pw, o_pa, preds_all = [], [], [], [], []
     pdir = Path(save_preds_dir) if save_preds_dir is not None else None
     if pdir is not None:
         pdir.mkdir(parents=True, exist_ok=True)
@@ -39,6 +46,7 @@ def evaluate_model(
         det.fit(s)
         scores = det.score(s.test, context=s.train)
         pred = det.predict(s, scores)
+        preds_all.append(pred)
         if pdir is not None:
             np.save(pdir / f"{s.name}.npy", pred)
         counts.append(series_counts(s.labels, pred))
@@ -51,6 +59,7 @@ def evaluate_model(
         if progress:
             progress(f"    [{i + 1}/{len(series_list)}] {s.name}")
     out = summarize_counts(merge_counts(counts))
+    out["pa_k_auc"] = pa_k_auc([s.labels for s in series_list], preds_all)
     out["auc_pr"] = float(np.mean(aps)) if aps else float("nan")
     out["oracle_pw_f1"] = float(np.mean(o_pw)) if o_pw else float("nan")
     out["oracle_pa_f1"] = float(np.mean(o_pa)) if o_pa else float("nan")

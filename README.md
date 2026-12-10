@@ -2,8 +2,10 @@
 
 **A re-evaluation harness for spacecraft telemetry anomaly detection.**
 It re-implements a Telemanom-style LSTM (NASA JPL, Hundman et al., KDD 2018), adds trivial
-baselines, and scores every method under both *inflated* (point-adjust) and *honest*
-(point-wise, event-wise, false-alarm) metrics, so you can see how much of a headline score
+and degenerate baselines (`random`, `always_on`, `persistence`, `zscore`, `ewma`, `iforest`)
+plus label-informed benchmark diagnostics (`positional`, `late_only`), and scores every method
+under *inflated* (point-adjust, unweighted event F1) and *duration-aware / threshold-free*
+(point-wise, `PA%K`, `wEvent F1`, `AUC-PR`) metrics, so you can see how much of a headline score
 survives.
 
 > This is a re-evaluation study, not a new model. The headline question is:
@@ -18,14 +20,14 @@ mechanism (random alarms look good only under point-adjust), not a result about 
 
 | Part | State |
 |---|---|
-| Metrics (point, point-adjust, event-wise, false alarms/1k, AUC-PR, oracle F1) | Implemented, unit-tested |
-| Baselines: random, persistence, rolling z-score, EWMA residual, Isolation Forest | Implemented, tested |
+| Metrics (point, PA, PA%K, PA%K AUC, event, wEvent, FA/1k, AUC-PR, oracle F1) | Implemented, unit-tested |
+| Baselines & diagnostics: `random`, `always_on`, `persistence`, `zscore`, `ewma`, `iforest` + `positional`, `late_only` | Implemented, tested |
 | Dynamic thresholding + pruning (from the paper's description) | Implemented, tested on synthetic errors |
-| Telemanom-style LSTM (PyTorch) | Implemented, **verified** (`pytest` + `toy_sine_lstm.py` + full SMAP & MSL on Colab T4 GPU) |
-| SMAP/MSL loader | Implemented, **verified on real Kaggle archive** (55 SMAP rows / 54 unique channels + 27 MSL channels) |
+| Telemanom-style LSTM (PyTorch) | Implemented, **verified** (`pytest` + `toy_sine_lstm.py` + Kaggle T4 GPU) |
+| SMAP/MSL loader | Implemented, **verified on real Kaggle archive** (`dedup_channels=True`: 54 SMAP + 27 MSL channels) |
 | ESA-ADB | Only a generic CSV/Parquet loader + `events_to_labels`. **No official pipeline, real layout not verified.** |
-| VUS-PR / affiliation | Not implemented |
-| Results on real SMAP/MSL | **All 6 models run on SMAP (55 rows, 54 unique) & MSL (27 ch), 3 seeds** — see [docs/RESULTS.md](docs/RESULTS.md). ESA-ADB still pending. |
+| VUS-PR / affiliation | Not implemented (`wEvent F1` and `PA%K AUC` implemented as duration-aware alternatives) |
+| Results on real SMAP/MSL | **8 non-torch models run under unified protocol (54 SMAP / 27 MSL, 3 seeds); `telemanom` from earlier Kaggle T4 run** — see [docs/RESULTS.md](docs/RESULTS.md). ESA-ADB still pending. |
 
 ## Install
 
@@ -40,8 +42,8 @@ pytest -q
 
 Full tables, threshold-policy ablations, channel-level 95% bootstrap CIs, paired bootstrap differences, and dataset audit notes are in [docs/RESULTS.md](docs/RESULTS.md).
 
-- **Point-adjust inflates random & positional alarms above every real detector:** Under the unified protocol (`dedup_channels=True`: **54** SMAP / **27** MSL channels, 3 seeds `[0, 1, 2]`, `ddof=1`), uniform `random` gets **0.956 ± 0.006 PA-F1** vs. **0.010 ± 0.001 Point F1** on SMAP (**0.841 ± 0.023** vs. **0.013 ± 0.002** on MSL). **PA%K** (`k=0.2, 0.5`) eliminates this inflation: `random` drops to **0.010 PA%20 F1** on SMAP (**0.013** on MSL), while `ewma` retains **0.383 PA%20 F1** on SMAP and `zscore` retains **0.220 PA%20 F1** on MSL.
-- **Positional concentration alone rivals baselines on Event F1:** Because **95.6%** of SMAP and **80.5%** of MSL anomalous steps occur in the second half of test series, a signal-free `positional` baseline (random alarms only in the second half) scores **0.377 ± 0.010 Event F1** on SMAP and **0.262 ± 0.035** on MSL. Under a paired channel-level bootstrap, **none** of the 4 real baselines beat `positional` on SMAP Event F1 at 95% confidence, whereas **all 4** beat both `random` and `positional` on Point-wise F1.
+- **Point-adjust inflates `random`; unweighted Event F1 inflates `always_on`:** Under the unified protocol (`dedup_channels=True`: **54** SMAP / **27** MSL channels, 3 seeds `[0, 1, 2]`, `ddof=1`), uniform `random` gets **0.956 ± 0.006 PA-F1** vs. **0.010 ± 0.001 Point F1** on SMAP (**0.841 ± 0.023** vs. **0.013 ± 0.002** on MSL). Conversely, an `always_on` detector (flagging every step) gets **1.000 Event F1** and **0.00 FA/1k** on both datasets, and **0.191 Point F1** on MSL (above all 4 real baselines' Point F1). Duration-aware **wEvent F1** (`0.221` SMAP, `0.215` MSL for `always_on`) and **PA%K AUC** (`pa_k_auc`) eliminate both pathologies, while **AUC-PR** shows real signal lift over the base rate (`ewma` **0.401** vs. `0.128` base rate on SMAP; **0.378** vs. `0.105` on MSL).
+- **Label-informed positional diagnostics rival baselines on Point & Event F1:** Because **95.5%** of SMAP and **80.5%** of MSL anomalous steps occur in the second half of test series, the label-informed `late_only` diagnostic scores **0.390 Point F1 / 0.374 wEvent F1** on SMAP and **0.280 Point F1 / 0.310 wEvent F1** on MSL, and `positional` scores **0.377 ± 0.010 wEvent F1** on SMAP. Under a paired channel-level bootstrap, real baselines **cannot be distinguished** from `positional` on SMAP `wEvent F1` at 95% confidence (low power with 68/36 segments), whereas **all 4** beat both `random` and `positional` on Point-wise F1.
 - **Matched thresholds matter for Telemanom (earlier Kaggle PyTorch run):** Under the shared `q=0.995` training-quantile rule, `telemanom` ties `ewma` on SMAP Point F1 (**0.342 ± 0.006** vs. **0.340**; `0.204 ± 0.007` on MSL) with high Event Recall (**0.918** SMAP, **0.806** MSL) but low Event Precision (**~0.12** SMAP, **~0.31** MSL; **0.216** SMAP Event F1). Under its default whole-series `dynamic_threshold` (`threshold_window=None`, `prune_p=0.13`), recall drops to **0.217 / 0.241** (**0.139 ± 0.098 PA-F1** SMAP, **0.314 ± 0.041 PA-F1** MSL; **0.473 / 0.401 AUC-PR**). `TelemanomLSTM` is a 1-step-ahead PyTorch re-implementation rather than a port of `khundman/telemanom` (see [docs/RESULTS.md](docs/RESULTS.md) §6).
 - **Circular-shift null audit ([audit.py](src/telemetryaudit/audit.py)):** Reproducible via `scripts/run_null_audit.py` (1,000 shifts, Seed 0) or `telemetryaudit run --save-preds` + `telemetryaudit audit`. Uniform circular shifts catch `random` (`p = 0.692` SMAP PA-F1, `p = 0.453` MSL PA-F1) and `iforest` (`p = 0.260` SMAP PW-F1), but `positional` beats the uniform null on every metric (`p ≤ 0.042`), motivating `max_shift` local shifts.
 
@@ -109,7 +111,7 @@ src/telemetryaudit/
   evaluate.py report.py replay.py cli.py
 tests/                  metric correctness (incl. random-scorer inflation & PA%K), audit, thresholding, data, baselines
 docs/METHODOLOGY.md     protocol, threshold policy, limitations
-scripts/                download script, bootstrap CIs, null/rate plots, toy sine-wave LSTM
+scripts/                download script, dataset_stats.py, bootstrap_cis.py, run_null_audit.py, random rate plot, toy sine LSTM
 ```
 
 ## Roadmap (suggested order)

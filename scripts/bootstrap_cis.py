@@ -1,4 +1,4 @@
-"""Compute 95% channel-level bootstrap CIs, PA%K, raw segment counts, and paired diffs."""
+"""Compute 95% channel-level bootstrap CIs, PA%K, wEvent F1, segment counts, and paired diffs."""
 
 from __future__ import annotations
 
@@ -17,15 +17,18 @@ from telemetryaudit.models import MODEL_REGISTRY, torch_available
 
 def run_dataset(data_root: str, spacecraft: str, threshold_mode: str = "auto", seed: int = 0):
     series = load_smap_msl(data_root, spacecraft=spacecraft)
-    models = ["random", "positional", "persistence", "zscore", "ewma", "iforest"]
+    models = [
+        "random", "positional", "always_on", "late_only",
+        "persistence", "zscore", "ewma", "iforest",
+    ]
     if torch_available():
         models.append("telemanom")
     print(f"\n### {spacecraft} ({len(series)} series, threshold={threshold_mode})")
     print(
         "| Model | PW F1 (95% CI) | PA F1 (95% CI) | PA%20 F1 (95% CI) | PA%50 F1 (95% CI) "
-        "| Ev F1 (95% CI) | True hits | Pred hits |"
+        "| Ev F1 (95% CI) | wEv F1 (95% CI) | True hits | Pred hits |"
     )
-    print("|---|---|---|---|---|---|---:|---:|")
+    print("|---|---|---|---|---|---|---|---:|---:|")
     per_model_counts = {}
     for name in models:
         cls = MODEL_REGISTRY[name]
@@ -46,7 +49,7 @@ def run_dataset(data_root: str, spacecraft: str, threshold_mode: str = "auto", s
 
         print(
             f"| {name} | {fmt('pw_f1')} | {fmt('pa_f1')} | {fmt('pa20_f1')} | "
-            f"{fmt('pa50_f1')} | {fmt('ev_f1')} | "
+            f"{fmt('pa50_f1')} | {fmt('ev_f1')} | {fmt('w_ev_f1')} | "
             f"{tot['ev_true_hit']}/{tot['ev_true_total']} | "
             f"{tot['ev_pred_hit']}/{tot['ev_pred_total']} |"
         )
@@ -54,11 +57,11 @@ def run_dataset(data_root: str, spacecraft: str, threshold_mode: str = "auto", s
     print(f"\n#### {spacecraft} Paired Bootstrap Differences (95% CI, same resampled channels)")
     print("| Comparison | Metric | Diff (A - B) [95% CI] |")
     print("|---|---|---|")
-    for ref in ("random", "positional"):
+    for ref in ("random", "positional", "always_on"):
         for name in models:
-            if name in ("random", "positional") and name == ref:
+            if name == ref:
                 continue
-            for metric in ("pw_f1", "ev_f1"):
+            for metric in ("pw_f1", "w_ev_f1"):
                 d, lo, hi = paired_bootstrap_diff(
                     per_model_counts[name], per_model_counts[ref], metric=metric, seed=seed
                 )

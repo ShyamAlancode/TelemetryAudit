@@ -19,10 +19,13 @@ TABLE_COLS = [
     ("pa_f1", "Point-adj F1"),
     ("pa20_f1", "PA%20 F1"),
     ("pa50_f1", "PA%50 F1"),
+    ("pa_k_auc", "PA%K AUC"),
     ("pa_inflation", "Inflation (PA - PW)"),
     ("ev_precision", "Event P"),
     ("ev_recall", "Event R"),
     ("ev_f1", "Event F1"),
+    ("w_ev_precision", "wEvent P"),
+    ("w_ev_f1", "wEvent F1"),
     ("fa_per_1k", "False alarms /1k"),
     ("auc_pr", "AUC-PR"),
 ]

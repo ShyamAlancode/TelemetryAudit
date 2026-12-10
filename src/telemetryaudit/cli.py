@@ -28,7 +28,10 @@ from .models import MODEL_REGISTRY, torch_available
 from .replay import replay
 from .report import plot_inflation, plot_replay, to_markdown
 
-DEFAULT_MODELS = ["random", "positional", "persistence", "zscore", "ewma", "iforest"]
+DEFAULT_MODELS = [
+    "random", "positional", "always_on", "late_only",
+    "persistence", "zscore", "ewma", "iforest",
+]
 
 
 def _load(args):

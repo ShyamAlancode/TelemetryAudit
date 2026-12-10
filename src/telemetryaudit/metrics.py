@@ -38,6 +38,7 @@ COUNT_KEYS = (
     "pa50_tp", "pa50_fp", "pa50_fn",
     "ev_true_total", "ev_true_hit",
     "ev_pred_total", "ev_pred_hit",
+    "ev_pred_weighted_hit",
     "n_steps",
 )
 
@@ -95,6 +96,31 @@ def pa_k_f1(
     return _prf(tp, fp, fn)[2]
 
 
+def pa_k_auc(
+    y_true_list: Sequence[np.ndarray],
+    y_pred_list: Sequence[np.ndarray],
+    ks: Sequence[float] = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0),
+) -> float:
+    """Area under the PA%K F1 curve (Kim et al., AAAI 2022) across K in [0, 1]."""
+    ys = [(np.asarray(y) > 0).astype(np.int8) for y in y_true_list]
+    ps = [(np.asarray(p) > 0).astype(np.int8) for p in y_pred_list]
+    f1s = []
+    for k in ks:
+        tp = fp = fn = 0
+        for y, p in zip(ys, ps):
+            adj = point_adjust(y, p) if k == 0.0 else point_adjust_k(y, p, k=k)
+            c_tp, c_fp, c_fn = _point_counts(y, adj)
+            tp += c_tp
+            fp += c_fp
+            fn += c_fn
+        f1s.append(_prf(tp, fp, fn)[2])
+    # Manual trapezoidal rule for NumPy 1.x / 2.x compatibility
+    area = 0.0
+    for i in range(len(ks) - 1):
+        area += 0.5 * (f1s[i] + f1s[i + 1]) * (ks[i + 1] - ks[i])
+    return float(area)
+
+
 def f1_from_pr(precision: float, recall: float) -> float:
     return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
 
@@ -127,6 +153,7 @@ def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
     pred_segs = segments(p)
     true_hit = sum(1 for s, e in true_segs if p[s : e + 1].any())
     pred_hit = sum(1 for s, e in pred_segs if y[s : e + 1].any())
+    pred_w_hit = float(sum(float(y[s : e + 1].mean()) for s, e in pred_segs))
 
     return {
         "pw_tp": pw_tp, "pw_fp": pw_fp, "pw_fn": pw_fn,
@@ -135,25 +162,28 @@ def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
         "pa50_tp": pa50_tp, "pa50_fp": pa50_fp, "pa50_fn": pa50_fn,
         "ev_true_total": len(true_segs), "ev_true_hit": true_hit,
         "ev_pred_total": len(pred_segs), "ev_pred_hit": pred_hit,
+        "ev_pred_weighted_hit": pred_w_hit,
         "n_steps": int(y.size),
     }
 
 
-def merge_counts(counts: Iterable[dict[str, int]]) -> dict[str, int]:
-    total = {k: 0 for k in COUNT_KEYS}
+def merge_counts(counts: Iterable[dict[str, int | float]]) -> dict[str, int | float]:
+    total: dict[str, int | float] = {k: 0 for k in COUNT_KEYS}
+    total["ev_pred_weighted_hit"] = 0.0
     for c in counts:
         for k in COUNT_KEYS:
-            total[k] += c[k]
+            total[k] += c.get(k, 0)
     return total
 
 
-def summarize_counts(c: dict[str, int]) -> dict[str, float]:
-    pw_p, pw_r, pw_f = _prf(c["pw_tp"], c["pw_fp"], c["pw_fn"])
-    pa_p, pa_r, pa_f = _prf(c["pa_tp"], c["pa_fp"], c["pa_fn"])
-    _, _, pa20_f = _prf(c.get("pa20_tp", 0), c.get("pa20_fp", 0), c.get("pa20_fn", 0))
-    _, _, pa50_f = _prf(c.get("pa50_tp", 0), c.get("pa50_fp", 0), c.get("pa50_fn", 0))
+def summarize_counts(c: dict[str, int | float]) -> dict[str, float]:
+    pw_p, pw_r, pw_f = _prf(int(c["pw_tp"]), int(c["pw_fp"]), int(c["pw_fn"]))
+    pa_p, pa_r, pa_f = _prf(int(c["pa_tp"]), int(c["pa_fp"]), int(c["pa_fn"]))
+    _, _, pa20_f = _prf(int(c.get("pa20_tp", 0)), int(c.get("pa20_fp", 0)), int(c.get("pa20_fn", 0)))
+    _, _, pa50_f = _prf(int(c.get("pa50_tp", 0)), int(c.get("pa50_fp", 0)), int(c.get("pa50_fn", 0)))
     ev_r = c["ev_true_hit"] / c["ev_true_total"] if c["ev_true_total"] else 0.0
     ev_p = c["ev_pred_hit"] / c["ev_pred_total"] if c["ev_pred_total"] else 0.0
+    w_ev_p = float(c.get("ev_pred_weighted_hit", 0.0)) / c["ev_pred_total"] if c["ev_pred_total"] else 0.0
     false_segs = c["ev_pred_total"] - c["ev_pred_hit"]
     fa = 1000.0 * false_segs / c["n_steps"] if c["n_steps"] else 0.0
     return {
@@ -161,6 +191,7 @@ def summarize_counts(c: dict[str, int]) -> dict[str, float]:
         "pa_precision": pa_p, "pa_recall": pa_r, "pa_f1": pa_f,
         "pa20_f1": pa20_f, "pa50_f1": pa50_f,
         "ev_precision": ev_p, "ev_recall": ev_r, "ev_f1": f1_from_pr(ev_p, ev_r),
+        "w_ev_precision": w_ev_p, "w_ev_f1": f1_from_pr(w_ev_p, ev_r),
         "fa_per_1k": fa,
         "pa_inflation": pa_f - pw_f,
     }
@@ -188,7 +219,7 @@ def bootstrap_channel_ci(
     n = len(counts)
     keys = (
         "pw_f1", "pa_f1", "pa20_f1", "pa50_f1", "pa_inflation",
-        "ev_precision", "ev_recall", "ev_f1", "fa_per_1k",
+        "ev_precision", "ev_recall", "ev_f1", "w_ev_precision", "w_ev_f1", "fa_per_1k",
     )
     samples: dict[str, list[float]] = {k: [] for k in keys}
     for _ in range(n_boot):

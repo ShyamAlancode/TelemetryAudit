@@ -5,6 +5,7 @@ from telemetryaudit.metrics import (
     bootstrap_channel_ci,
     evaluate_predictions,
     oracle_f1,
+    pa_k_auc,
     pa_k_f1,
     point_adjust,
     point_adjust_k,
@@ -138,3 +139,14 @@ def test_pa_k_bridges_point_adjust_and_pointwise():
     assert point_adjust_k(y, p, k=0.5).tolist() == [0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0]
     assert point_adjust_k(y, p, k=1.0).tolist() == p.tolist()
     assert pa_k_f1([y], [p], k=0.2) >= pa_k_f1([y], [p], k=0.5) >= pa_k_f1([y], [p], k=1.0)
+    assert 0.0 < pa_k_auc([y], [p]) < 1.0
+
+
+def test_always_on_games_event_f1_but_not_weighted_event_f1():
+    y = np.zeros(1000, dtype=np.int8)
+    y[400:500] = 1
+    always = np.ones_like(y)
+    m = evaluate_predictions([y], [always])
+    assert m["ev_f1"] == 1.0
+    assert abs(m["w_ev_precision"] - 0.1) < 1e-12
+    assert m["w_ev_f1"] < 0.25

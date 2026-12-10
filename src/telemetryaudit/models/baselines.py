@@ -27,7 +27,7 @@ class RandomScorer(Detector):
 
 
 class PositionalBaseline(Detector):
-    """Signal-free positional prior: alarms only in the second half of the series."""
+    """Benchmark diagnostic (label-informed): random alarms in the second half only."""
 
     name = "positional"
 
@@ -44,6 +44,38 @@ class PositionalBaseline(Detector):
         if len(X) > start:
             scores[start:] = rng.random(len(X) - start)
         return scores
+
+
+class AlwaysOnDetector(Detector):
+    """Degenerate constant-alarm baseline: flags every time step."""
+
+    name = "always_on"
+
+    def score(self, X, context=None):
+        return np.ones(len(X), dtype=np.float64)
+
+    def predict(self, series, test_scores):
+        return np.ones(len(test_scores), dtype=np.int8)
+
+
+class LateOnlyDetector(Detector):
+    """Benchmark diagnostic (label-informed): flags every step in the second half."""
+
+    name = "late_only"
+
+    def __init__(self, frac_start: float = 0.5, **kw):
+        super().__init__(**kw)
+        self.frac_start = frac_start
+
+    def score(self, X, context=None):
+        scores = np.zeros(len(X), dtype=np.float64)
+        start = int(len(X) * self.frac_start)
+        if len(X) > start:
+            scores[start:] = 1.0
+        return scores
+
+    def predict(self, series, test_scores):
+        return (test_scores > 0.5).astype(np.int8)
 
 
 class LastValuePersistence(Detector):
