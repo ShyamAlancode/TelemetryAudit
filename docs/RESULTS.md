@@ -1,25 +1,27 @@
 # Results & Findings
 
 > **Scope & Provenance:**
-> - **Unified Local Protocol (§1–§4):** All 8 non-PyTorch models (`random`, `always_on`, `persistence`, `zscore`, `ewma`, `iforest`, plus label-informed diagnostics `positional` and `late_only`) were run locally on `archive/` under one consistent protocol (`dedup_channels=True` → **54** SMAP / **27** MSL channels, `ddof=1` sample std across seeds `[0, 1, 2]`, `needs_heldout_calib=True` with `calib_frac=0.2` for `iforest` only). Machine-readable outputs are committed in [results/smap_unified/](results/smap_unified/) and [results/msl_unified/](results/msl_unified/).
-> - **Earlier Kaggle PyTorch Run (§5):** `TelemanomLSTM` (`telemanom`) was run on a Kaggle T4 GPU (`/kaggle/input/nasa-anomaly-detection-dataset-smap-msl`, Python 3.13; committed in [results/smap/](results/smap/) and [results/msl/](results/msl/)). Those runs predate `dedup_channels=True` (55 SMAP rows), `ddof=1`, `PA%K`, `PA%K AUC`, `wEvent F1`, `always_on`/`late_only`/`positional`, and `calib_frac=0.2`, and are kept in their own section rather than mixed into the unified tables.
+> - **Unified Protocol (§1–§3, §5):** All 9 models (`random`, `always_on`, `persistence`, `zscore`, `ewma`, `iforest`, `telemanom`, plus label-informed diagnostics `positional` and `late_only`) were run on **Google Colab T4 GPU** (Python `3.13.18`, PyTorch `2.14.1+cu130`, scikit-learn `1.6.1`, git commit `1761c76`) under one consistent protocol (`dedup_channels=True` → **54** SMAP / **27** MSL channels, `ddof=1` sample std across seeds `[0, 1, 2]`, `needs_heldout_calib=True` with `calib_frac=0.2` for `iforest` and `telemanom` in quantile mode). Machine-readable outputs are committed in [results/smap_unified/](results/smap_unified/), [results/msl_unified/](results/msl_unified/), [results/smap_quantile/](results/smap_quantile/), and [results/msl_quantile/](results/msl_quantile/).
+> - **Null Audit (§4):** Run locally on `archive/` (`1,000` shifts, Seed 0) for the 8 non-PyTorch models (`scripts/run_null_audit.py`).
 > - `ESA-ADB` runs are pending.
 
 ---
 
 ## 1. Headline Findings on Real NASA Data
 
-1. **AUC-PR Lift Over Base Rate Is the Clearest Signal:**
-   - **SMAP (54 unique channels, 435,826 test steps, 55,972 anomalous = 12.84% base rate, 68 segments; `scripts/dataset_stats.py`):** `ewma` reaches **0.401 AUC-PR** (`+0.316` skill over `always_on` = `0.124`, `+0.211` over `late_only` = `0.241`), while `zscore` (**0.253**), `iforest` (**0.228**), and `persistence` (**0.177**) sit closer to `late_only`.
-   - **MSL (27 channels, 73,729 test steps, 7,766 anomalous = 10.53% base rate, 36 segments):** `ewma` reaches **0.378 AUC-PR** (`+0.293` skill over `always_on` = `0.120`, `+0.218` over `late_only` = `0.204`), while `iforest` (**0.245**), `zscore` (**0.237**), and `persistence` (**0.192**) sit near `late_only`.
+1. **AUC-PR Lift Over Base Rate Is the Clearest Signal (`telemanom` Leads):**
+   - **SMAP (54 unique channels, 435,826 test steps, 55,972 anomalous = 12.84% base rate, 68 segments; `scripts/dataset_stats.py`):** `telemanom` reaches **0.463 ± 0.008 AUC-PR** (`+0.387` skill over `always_on` = `0.124`, `+0.292` over `late_only` = `0.241`), ahead of `ewma` (**0.401**, `+0.316` / `+0.211`), while `zscore` (**0.253**), `iforest` (**0.228**), and `persistence` (**0.177**) sit closer to `late_only`.
+   - **MSL (27 channels, 73,729 test steps, 7,766 anomalous = 10.53% base rate, 36 segments):** `telemanom` reaches **0.401 ± 0.004 AUC-PR** (`+0.320` skill over `always_on` = `0.120`, `+0.248` over `late_only` = `0.204`), ahead of `ewma` (**0.378**, `+0.293` / `+0.218`), while `iforest` (**0.245**), `zscore` (**0.237**), and `persistence` (**0.192**) sit near `late_only`.
 
 2. **Point-Adjust Inverts `random`; Unweighted Event F1 Inverts `always_on`; `wEvent F1` Fixes Both Headlines:**
    - `random` gets **0.956 ± 0.006 PA-F1** vs. **0.010 ± 0.001 Point F1** on SMAP (**0.841 ± 0.023** vs. **0.013 ± 0.002** on MSL).
    - `always_on` (flagging every step) gets **1.000 Event F1** and **0.00 FA/1k** on both datasets, and beats most real detectors on **Point F1** (**0.228** SMAP, **0.191** MSL) and **PA%K AUC** (**0.228** SMAP, **0.191** MSL).
-   - Overlap-weighted **wEvent F1** (`w_ev_precision` × `w_ev_recall`) removes the `1.000` Event F1 headline (`always_on` drops to **0.221** SMAP, **0.215** MSL) and crushes sparse random/positional alarms (`random` **0.008 / 0.010**, `positional` **0.020 / 0.019**). Even so, only `ewma` on SMAP (`+0.072` skill) and `iforest` on MSL (`+0.072` skill) exceed `always_on` on `wEvent F1`.
+   - Overlap-weighted **wEvent F1** (`w_ev_precision` × `w_ev_recall`) removes the `1.000` Event F1 headline (`always_on` drops to **0.221** SMAP, **0.215** MSL) and crushes sparse random/positional alarms (`random` **0.008 / 0.010**, `positional` **0.020 / 0.019**).
 
-3. **Label-Informed `late_only` Diagnostic:**
-   Because **95.5%** of SMAP and **80.5%** of MSL anomalous steps occur in the second half of test series, `late_only` scores **0.390 Point F1 / 0.374 wEvent F1** on SMAP and **0.280 Point F1 / 0.308 wEvent F1** on MSL. None of the 4 real baselines beat `late_only` on `wEvent F1` (`wEv Skill(late_only) < 0` everywhere).
+3. **Threshold Policy Drives `telemanom`'s Deployed F1 More Than `threshold_window` (§5):**
+   - Under default `dynamic_threshold` (`threshold_window=None`), `telemanom` has near-zero false alarms (**0.01 / 0.03 FA/1k**) and high `wEvent P` (**0.849 / 0.761**), but low `Event R` (**0.221 / 0.241**) and `wEvent F1` (**0.087 / 0.149**), trailing `always_on`.
+   - Sweeping `threshold_window` (`2100`, `5000`, `10000`) raises `Event R` partially (up to **0.392** on SMAP at `2100`, **0.296** on MSL at `5000`) but does not recover quantile-mode recall.
+   - Under matched `q=0.995` quantile calibration (`calib_frac=0.2`), `telemanom` achieves the highest **Point F1** (**0.360 ± 0.015** SMAP, **0.211 ± 0.007** MSL), beating `always_on` on SMAP Point F1 (**+0.124 [+0.044, +0.218]**) and becoming the **only** model to beat `late_only` on MSL `wEvent F1` (**0.361 ± 0.013**, `+0.186` skill over `always_on`, `+0.076` over `late_only`).
 
 4. **Random Alarm-Rate Sweep (Pre-empting Threshold Luck):**
    **SMAP PA-F1 is ≥ 0.8 at every tested rate (`0.05%–5%`)**, while **MSL starts around `0.48` at `0.05%` and passes `0.8` at about `0.5%` (`q=0.995`)**:
@@ -30,7 +32,7 @@
 
 ---
 
-## 2. Unified Local Results: SMAP (54 Channels) & MSL (27 Channels), Seeds `[0, 1, 2]`
+## 2. Unified Results: SMAP (54 Channels) & MSL (27 Channels), Seeds `[0, 1, 2]`
 
 Note: `always_on`, `late_only`, `persistence`, `zscore`, and `ewma` are deterministic (`std = 0` across seeds); channel-level uncertainty is reported in §3. `positional` and `late_only` are label-informed benchmark diagnostics, not deployable baselines.
 
@@ -46,6 +48,9 @@ Note: `always_on`, `late_only`, `persistence`, `zscore`, and `ewma` are determin
 | zscore | 0.207 | 0.864 | 0.306 | 0.215 | 0.275 | 0.656 | 0.234 | 0.824 | 0.364 | 0.227 | 0.145 | 0.177 | 1.70 | 0.253 | -0.056 | +0.147 | -0.315 | +0.016 |
 | ewma | 0.327 | 0.570 | 0.383 | 0.360 | 0.371 | 0.243 | 0.267 | 0.779 | 0.397 | 0.261 | 0.295 | 0.277 | 2.74 | 0.401 | +0.072 | +0.316 | -0.155 | +0.211 |
 | iforest | 0.173 ± 0.032 | 0.507 ± 0.013 | 0.230 ± 0.044 | 0.186 ± 0.034 | 0.219 ± 0.030 | 0.334 ± 0.041 | 0.178 ± 0.033 | 0.529 ± 0.029 | 0.265 ± 0.036 | 0.174 ± 0.033 | 0.134 ± 0.005 | 0.151 ± 0.013 | 2.27 ± 0.61 | 0.228 ± 0.002 | -0.090 | +0.118 | -0.357 | -0.018 |
+| telemanom | 0.017 ± 0.001 | 0.142 ± 0.122 | 0.037 ± 0.011 | 0.019 ± 0.003 | 0.032 ± 0.008 | 0.125 ± 0.121 | 0.852 ± 0.039 | 0.221 ± 0.015 | 0.350 ± 0.018 | 0.849 ± 0.039 | 0.046 ± 0.003 | 0.087 ± 0.006 | 0.01 ± 0.00 | 0.463 ± 0.008 | -0.173 | +0.387 | -0.460 | +0.292 |
+
+![SMAP inflation](smap_baselines_inflation.png)
 
 ### MSL (27 channels, `73,729` test steps, `7,766` anomalous steps)
 
@@ -59,6 +64,9 @@ Note: `always_on`, `late_only`, `persistence`, `zscore`, and `ewma` are determin
 | zscore | 0.111 | 0.551 | 0.220 | 0.142 | 0.165 | 0.440 | 0.305 | 0.583 | 0.401 | 0.286 | 0.166 | 0.210 | 2.13 | 0.237 | -0.006 | +0.133 | -0.141 | +0.041 |
 | ewma | 0.110 | 0.530 | 0.123 | 0.117 | 0.148 | 0.420 | 0.111 | 0.806 | 0.195 | 0.106 | 0.265 | 0.151 | 13.63 | 0.378 | -0.081 | +0.293 | -0.226 | +0.218 |
 | iforest | 0.145 ± 0.002 | 0.363 ± 0.038 | 0.180 ± 0.009 | 0.160 ± 0.003 | 0.176 ± 0.004 | 0.218 ± 0.037 | 0.268 ± 0.034 | 0.667 ± 0.028 | 0.382 ± 0.039 | 0.241 ± 0.036 | 0.313 ± 0.002 | 0.272 ± 0.023 | 2.50 ± 0.14 | 0.245 ± 0.002 | +0.072 | +0.142 | -0.052 | +0.051 |
+| telemanom | 0.108 ± 0.013 | 0.314 ± 0.051 | 0.169 ± 0.012 | 0.124 ± 0.013 | 0.145 ± 0.022 | 0.206 ± 0.041 | 0.789 ± 0.035 | 0.241 ± 0.016 | 0.369 ± 0.018 | 0.761 ± 0.034 | 0.083 ± 0.004 | 0.149 ± 0.006 | 0.03 ± 0.01 | 0.401 ± 0.004 | -0.083 | +0.320 | -0.229 | +0.248 |
+
+![MSL inflation](msl_baselines_inflation.png)
 
 ---
 
@@ -66,7 +74,7 @@ Note: `always_on`, `late_only`, `persistence`, `zscore`, and `ewma` are determin
 
 Resampling channels with replacement (`1,000` iterations) captures spatial uncertainty across channels, and **paired bootstrap differences** (`A - B` on the same resampled channels) compare detectors directly:
 
-### SMAP (54 series, 68 true anomaly segments)
+### SMAP (54 series, 68 true anomaly segments, `threshold=auto`)
 
 | Model | PW F1 (95% CI) | PA F1 (95% CI) | PA%20 F1 (95% CI) | PA%50 F1 (95% CI) | Ev F1 (95% CI) | wEv F1 (95% CI) | True hits | Pred hits |
 |---|---|---|---|---|---|---|---:|---:|
@@ -78,8 +86,10 @@ Resampling channels with replacement (`1,000` iterations) captures spatial uncer
 | zscore | 0.207 [0.061, 0.380] | 0.864 [0.747, 0.956] | 0.306 [0.080, 0.517] | 0.215 [0.067, 0.394] | 0.364 [0.222, 0.549] | 0.177 [0.113, 0.256] | 56/68 | 226/966 |
 | ewma | 0.327 [0.151, 0.500] | 0.570 [0.389, 0.752] | 0.383 [0.190, 0.572] | 0.360 [0.175, 0.553] | 0.397 [0.157, 0.690] | 0.277 [0.129, 0.429] | 53/68 | 435/1631 |
 | iforest | 0.168 [0.050, 0.299] | 0.497 [0.322, 0.671] | 0.257 [0.090, 0.416] | 0.180 [0.055, 0.324] | 0.225 [0.110, 0.400] | 0.136 [0.075, 0.204] | 36/68 | 212/1488 |
+| telemanom (auto) | 0.016 [0.004, 0.040] | 0.070 [0.028, 0.132] | 0.028 [0.007, 0.072] | 0.023 [0.004, 0.067] | 0.354 [0.222, 0.485] | 0.091 [0.050, 0.148] | 15/68 | 17/19 |
+| telemanom (quantile) | 0.352 [0.238, 0.474] | 0.462 [0.346, 0.586] | 0.400 [0.283, 0.528] | 0.396 [0.278, 0.524] | 0.236 [0.151, 0.353] | 0.201 [0.123, 0.306] | 61/68 | 264/1947 |
 
-### MSL (27 series, 36 true anomaly segments)
+### MSL (27 series, 36 true anomaly segments, `threshold=auto`)
 
 | Model | PW F1 (95% CI) | PA F1 (95% CI) | PA%20 F1 (95% CI) | PA%50 F1 (95% CI) | Ev F1 (95% CI) | wEv F1 (95% CI) | True hits | Pred hits |
 |---|---|---|---|---|---|---|---:|---:|
@@ -91,6 +101,8 @@ Resampling channels with replacement (`1,000` iterations) captures spatial uncer
 | zscore | 0.111 [0.044, 0.192] | 0.551 [0.328, 0.776] | 0.220 [0.051, 0.426] | 0.142 [0.049, 0.257] | 0.401 [0.195, 0.550] | 0.210 [0.085, 0.316] | 21/36 | 69/226 |
 | ewma | 0.110 [0.066, 0.176] | 0.530 [0.323, 0.797] | 0.123 [0.078, 0.189] | 0.117 [0.072, 0.182] | 0.195 [0.067, 0.638] | 0.151 [0.058, 0.362] | 29/36 | 125/1130 |
 | iforest | 0.145 [0.070, 0.270] | 0.321 [0.179, 0.531] | 0.189 [0.091, 0.336] | 0.161 [0.080, 0.291] | 0.345 [0.256, 0.424] | 0.249 [0.167, 0.307] | 23/36 | 57/241 |
+| telemanom (auto) | 0.123 [0.032, 0.270] | 0.363 [0.108, 0.613] | 0.183 [0.057, 0.370] | 0.139 [0.032, 0.308] | 0.375 [0.182, 0.565] | 0.156 [0.058, 0.281] | 9/36 | 9/12 |
+| telemanom (quantile) | 0.204 [0.117, 0.342] | 0.314 [0.169, 0.520] | 0.290 [0.149, 0.489] | 0.250 [0.132, 0.434] | 0.428 [0.212, 0.602] | 0.345 [0.139, 0.490] | 28/36 | 85/288 |
 
 ### Paired Bootstrap Differences vs. `random`, `positional`, & `always_on` (95% CI, same resampled channels)
 
@@ -100,21 +112,24 @@ Resampling channels with replacement (`1,000` iterations) captures spatial uncer
 | zscore - random | +0.196 [+0.050, +0.369] | +0.171 [+0.106, +0.250] | +0.097 [+0.031, +0.179] | +0.200 [+0.076, +0.308] |
 | ewma - random | +0.316 [+0.139, +0.489] | +0.271 [+0.122, +0.422] | +0.096 [+0.053, +0.162] | +0.141 [+0.047, +0.354] |
 | iforest - random | +0.157 [+0.040, +0.287] | +0.130 [+0.068, +0.198] | +0.131 [+0.054, +0.261] | +0.240 [+0.156, +0.297] |
-| persistence - positional | +0.084 [+0.022, +0.142] | +0.072 [+0.032, +0.113] | +0.061 [+0.027, +0.100] | +0.113 [+0.045, +0.206] |
-| zscore - positional | +0.187 [+0.040, +0.360] | +0.159 [+0.094, +0.240] | +0.095 [+0.026, +0.175] | +0.194 [+0.071, +0.303] |
+| telemanom (auto) - random | +0.005 [-0.007, +0.030] | +0.085 [+0.043, +0.141] | +0.109 [+0.018, +0.262] | +0.146 [+0.048, +0.273] |
+| telemanom (quantile) - random | +0.341 [+0.227, +0.464] | +0.195 [+0.116, +0.301] | +0.190 [+0.102, +0.328] | +0.336 [+0.129, +0.480] |
 | ewma - positional | +0.307 [+0.128, +0.479] | +0.259 [+0.108, +0.410] | +0.094 [+0.050, +0.159] | +0.135 [+0.041, +0.346] |
-| iforest - positional | +0.147 [+0.032, +0.280] | +0.118 [+0.058, +0.183] | +0.129 [+0.053, +0.258] | +0.233 [+0.148, +0.290] |
+| telemanom (auto) - positional | -0.005 [-0.018, +0.019] | +0.073 [+0.032, +0.130] | +0.107 [+0.013, +0.258] | +0.140 [+0.040, +0.270] |
+| telemanom (quantile) - positional | +0.331 [+0.219, +0.454] | +0.183 [+0.105, +0.288] | +0.188 [+0.099, +0.328] | +0.329 [+0.123, +0.474] |
 | persistence - always_on | -0.123 [-0.207, -0.042] | -0.131 [-0.204, -0.061] | -0.113 [-0.202, -0.036] | -0.085 [-0.193, +0.032] |
 | zscore - always_on | -0.020 [-0.180, +0.171] | -0.044 [-0.129, +0.050] | -0.080 [-0.192, +0.033] | -0.005 [-0.162, +0.123] |
 | ewma - always_on | +0.100 [-0.066, +0.259] | +0.056 [-0.098, +0.201] | -0.080 [-0.169, +0.011] | -0.064 [-0.163, +0.144] |
 | iforest - always_on | -0.060 [-0.188, +0.079] | -0.085 [-0.168, -0.007] | -0.046 [-0.149, +0.081] | +0.035 [-0.074, +0.123] |
+| telemanom (auto) - always_on | -0.212 [-0.277, -0.141] | -0.130 [-0.214, -0.042] | -0.067 [-0.199, +0.114] | -0.058 [-0.190, +0.100] |
+| telemanom (quantile) - always_on | **+0.124 [+0.044, +0.218]** | -0.020 [-0.103, +0.084] | +0.013 [-0.084, +0.131] | +0.131 [-0.052, +0.247] |
 
 ---
 
 ## 4. Circular-Shift Null-Model Audit (`scripts/run_null_audit.py`, 1,000 Shifts, Seed 0 Only)
 
 > **Notes:**
-> 1. **Seed 0 only:** Observed values are from **Seed 0** (not 3-seed means).
+> 1. **Seed 0 only:** Observed values are from **Seed 0** (not 3-seed means), run on the 8 non-PyTorch models.
 > 2. **P-value floor:** With `n_shifts = 1000`, `p = 0.001` is the permutation floor `1 / (n_shifts + 1) = 1 / 1001` (meaning 0 of 1,000 shifts exceeded observed, i.e., `p < 0.001`).
 > 3. **Global vs. Local (`max_shift=500`) shifts:** Under global shifts, `positional` beats the null on SMAP (`p = 0.001`) and MSL `PW F1` (`p = 0.004`) / `PA F1` (`p = 0.042`), confirming that global circular shifts test positional alignment as well as signal. Under local shifts (`max_shift=500`), `positional` no longer beats the null on any metric (`p ≥ 0.052` SMAP, `p ≥ 0.097` MSL), while all 4 real baselines (`persistence`, `zscore`, `ewma`, `iforest`) still beat the local null on `pw_f1` (`p ≤ 0.019`) and `w_ev_f1` (`p ≤ 0.005`).
 
@@ -164,23 +179,38 @@ Resampling channels with replacement (`1,000` iterations) captures spatial uncer
 
 ---
 
-## 5. Earlier Kaggle PyTorch Run: `TelemanomLSTM` & Threshold-Policy Ablation (55 SMAP / 27 MSL Rows, `ddof=0`)
+## 5. `TelemanomLSTM` Ablations: `threshold_window` Sweep & Quantile Mode (3 Seeds)
 
-> **Protocol note:** These numbers are from the earlier Kaggle T4 GPU runs (`55` SMAP rows before union-dedup, `ddof=0`, in-sample calibration). They are kept separate from §1–§4 because `torch` DLLs are blocked by host policy on the local Windows machine.
+### `threshold_window` Sweep (`--threshold dynamic`, `prune_p=0.13`)
 
-- **Default `dynamic_threshold` (`threshold_window=None`, `prune_p=0.13`):**
-  - **SMAP:** `0.017 ± 0.001` PW F1, `0.139 ± 0.098` PA-F1, `0.852 ± 0.032` Event P, `0.217 ± 0.012` Event R, `0.346 ± 0.014` Event F1, `0.01` FA/1k, `0.473 ± 0.006` AUC-PR.
-  - **MSL:** `0.108 ± 0.011` PW F1, `0.314 ± 0.041` PA-F1, `0.789 ± 0.029` Event P, `0.241 ± 0.013` Event R, `0.369 ± 0.015` Event F1, `0.03` FA/1k, `0.401 ± 0.003` AUC-PR.
-- **Matched `q=0.995` quantile threshold vs. `dynamic_threshold` (`telemanom` vs. `ewma`):**
-  - Under `q=0.995`, `telemanom` ties `ewma` on SMAP Point F1 (**0.342 ± 0.006** vs. **0.340**) and scores **0.204 ± 0.007** on MSL (vs. `ewma` **0.110**). Its Event Recall rises to **0.918** (SMAP) and **0.806** (MSL), but at the cost of low Event Precision (**~0.12** SMAP, **~0.31** MSL, implied by `Ev F1 = 0.216` / `0.449` and `4.05` / `2.70` FA/1k)—slightly below `random` on SMAP Event F1 (`0.221`).
-  - Conversely, applying `dynamic_threshold` to `ewma` cuts false alarms to `0.02` / `0.16` per 1k steps and yields `0.651` / `0.510` Event F1 (`0.013` / `0.057` PW F1).
+Per-batch `threshold_window` increases `Event R` and `PA-F1` compared to `threshold_window=None`, but does **not** recover quantile-mode recall (`0.902` SMAP / `0.824` MSL)—showing that `dynamic_threshold`'s `prune_p=0.13` / 1-step-ahead error distribution (not just whole-series windowing) drives most of the recall suppression:
+
+| Dataset | `threshold_window` | Point F1 | Point-adj F1 | PA%K AUC | Event P | Event R | Event F1 | wEvent F1 | FA /1k | AUC-PR |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SMAP | `None` (whole series) | 0.017 ± 0.001 | 0.142 ± 0.122 | 0.032 ± 0.008 | 0.852 ± 0.039 | 0.221 ± 0.015 | 0.350 ± 0.018 | 0.087 ± 0.006 | 0.01 ± 0.00 | 0.463 ± 0.008 |
+| SMAP | `10000` | 0.029 ± 0.005 | 0.309 ± 0.024 | 0.053 ± 0.010 | 0.456 ± 0.013 | 0.294 ± 0.015 | 0.357 ± 0.009 | 0.089 ± 0.006 | 0.06 ± 0.01 | 0.463 ± 0.008 |
+| SMAP | `5000` | 0.029 ± 0.005 | 0.309 ± 0.024 | 0.053 ± 0.010 | 0.456 ± 0.013 | 0.294 ± 0.015 | 0.357 ± 0.009 | 0.089 ± 0.006 | 0.06 ± 0.01 | 0.463 ± 0.008 |
+| SMAP | `2100` | 0.027 ± 0.007 | 0.358 ± 0.055 | 0.053 ± 0.012 | 0.454 ± 0.019 | **0.392 ± 0.017** | 0.420 ± 0.011 | 0.090 ± 0.009 | 0.10 ± 0.00 | 0.463 ± 0.008 |
+| MSL | `None` (whole series) | 0.108 ± 0.013 | 0.314 ± 0.051 | 0.145 ± 0.022 | 0.789 ± 0.035 | 0.241 ± 0.016 | 0.369 ± 0.018 | 0.149 ± 0.006 | 0.03 ± 0.01 | 0.401 ± 0.004 |
+| MSL | `10000` | 0.108 ± 0.013 | 0.314 ± 0.051 | 0.145 ± 0.022 | 0.789 ± 0.035 | 0.241 ± 0.016 | 0.369 ± 0.018 | 0.149 ± 0.006 | 0.03 ± 0.01 | 0.401 ± 0.004 |
+| MSL | `5000` | **0.119 ± 0.012** | 0.350 ± 0.045 | **0.164 ± 0.020** | **0.822 ± 0.032** | **0.296 ± 0.016** | **0.435 ± 0.017** | **0.169 ± 0.005** | 0.03 ± 0.01 | 0.401 ± 0.004 |
+| MSL | `2100` | 0.108 ± 0.014 | **0.388 ± 0.069** | 0.148 ± 0.023 | 0.638 ± 0.045 | 0.278 ± 0.028 | 0.387 ± 0.035 | 0.146 ± 0.008 | 0.08 ± 0.01 | 0.401 ± 0.004 |
+
+### Matched Quantile Threshold (`--threshold quantile`, `q=0.995`, `calib_frac=0.2`)
+
+| Dataset | Model | Point F1 | Point-adj F1 | PA%K AUC | Event P | Event R | Event F1 | wEvent F1 | FA /1k | AUC-PR | wEv Skill(always_on) | AUC-PR Skill(always_on) | wEv Skill(late_only) | AUC-PR Skill(late_only) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SMAP | `ewma` | 0.327 | 0.570 | 0.371 | 0.267 | 0.779 | 0.397 | 0.277 | 2.74 | 0.401 | +0.072 | +0.316 | -0.155 | +0.211 |
+| SMAP | `telemanom` | **0.360 ± 0.015** | 0.456 ± 0.011 | **0.392 ± 0.015** | 0.135 ± 0.002 | **0.902 ± 0.008** | 0.235 ± 0.003 | 0.201 ± 0.002 | 3.78 ± 0.17 | **0.474 ± 0.008** | -0.027 | +0.399 | -0.278 | +0.307 |
+| MSL | `ewma` | 0.110 | 0.530 | 0.148 | 0.111 | 0.806 | 0.195 | 0.151 | 13.63 | 0.378 | -0.081 | +0.293 | -0.226 | +0.218 |
+| MSL | `telemanom` | **0.211 ± 0.007** | 0.373 ± 0.063 | **0.265 ± 0.013** | 0.311 ± 0.014 | **0.824 ± 0.058** | **0.451 ± 0.020** | **0.361 ± 0.013** | 2.83 ± 0.12 | **0.416 ± 0.003** | **+0.186** | +0.336 | **+0.076** | +0.266 |
 
 ---
 
 ## 6. Re-Implementation Scope & Pending Work
 
-Our `TelemanomLSTM` is a PyTorch re-implementation of Hundman et al. (KDD 2018, `arXiv:1802.04431`), not a port of the reference Keras codebase (`1-step-ahead` prediction, `threshold_window=None`, `window=100`, `hidden=80`, `epochs=20`, `smooth_span=30`, `prune_p=0.13`, `merge_gap=10`). The original paper uses per-batch dynamic thresholding and multi-step prediction; whether `threshold_window=None` is the main driver of our lower deployed recall (`0.217` SMAP / `0.241` MSL) remains an **untested hypothesis** until `threshold_window` is ablated and compared directly against `khundman/telemanom`.
+Our `TelemanomLSTM` is a PyTorch re-implementation of Hundman et al. (KDD 2018, `arXiv:1802.04431`), not a port of the reference Keras codebase (`1-step-ahead` prediction, `window=100`, `hidden=80`, `epochs=20`, `smooth_span=30`, `prune_p=0.13`, `merge_gap=10`).
 
 ### Pending Next Steps
-1. **Telemanom under the unified protocol & `threshold_window` sweep:** Run `TelemanomLSTM` (with `threshold_window` sweep) and `khundman/telemanom` in a PyTorch-enabled environment under the unified `dedup_channels=True` / `calib_frac=0.2` / `ddof=1` protocol with `bootstrap_cis.py`.
+1. **Reference `khundman/telemanom` comparison:** Run the original `khundman/telemanom` Keras codebase directly on SMAP/MSL and compare against `TelemanomLSTM`.
 2. **ESA-ADB Mission 1 Subset & official pipeline** (after `v0.2`).

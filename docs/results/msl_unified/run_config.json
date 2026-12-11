@@ -1,7 +1,7 @@
 {
   "cmd": "run",
   "dataset": "msl",
-  "data_root": "archive",
+  "data_root": "data",
   "limit": null,
   "no_dedup_channels": false,
   "n_channels": 8,
@@ -14,7 +14,8 @@
   "alert_quantile": 0.995,
   "epochs": 20,
   "window": 100,
-  "out": "docs/results/msl_unified",
+  "threshold_window": null,
+  "out": "results_msl_unified",
   "models": [
     "random",
     "positional",
@@ -23,7 +24,8 @@
     "persistence",
     "zscore",
     "ewma",
-    "iforest"
+    "iforest",
+    "telemanom"
   ],
   "seeds": [
     0,
@@ -32,10 +34,10 @@
   ],
   "save_preds": false,
   "provenance": {
-    "git_commit": "23c11e5",
-    "python": "3.11.8",
+    "git_commit": "1761c76",
+    "python": "3.13.18",
     "numpy": "2.4.6",
-    "scikit_learn": "1.5.0",
-    "torch": null
+    "scikit_learn": "1.6.1",
+    "torch": "2.14.1+cu130"
   }
 }

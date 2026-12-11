@@ -1,0 +1,38 @@
+{
+  "cmd": "run",
+  "dataset": "smap",
+  "data_root": "data",
+  "limit": null,
+  "no_dedup_channels": false,
+  "n_channels": 8,
+  "data_seed": 0,
+  "csv": null,
+  "label_col": null,
+  "time_col": null,
+  "train_frac": 0.3,
+  "threshold": "quantile",
+  "alert_quantile": 0.995,
+  "epochs": 20,
+  "window": 100,
+  "threshold_window": null,
+  "out": "results_smap_quantile",
+  "models": [
+    "always_on",
+    "late_only",
+    "ewma",
+    "telemanom"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "save_preds": false,
+  "provenance": {
+    "git_commit": "1761c76",
+    "python": "3.13.18",
+    "numpy": "2.4.6",
+    "scikit_learn": "1.6.1",
+    "torch": "2.14.1+cu130"
+  }
+}
