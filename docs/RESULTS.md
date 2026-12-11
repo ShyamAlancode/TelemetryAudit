@@ -19,9 +19,9 @@
    - Overlap-weighted **wEvent F1** (`w_ev_precision` × `w_ev_recall`) removes the `1.000` Event F1 headline (`always_on` drops to **0.221** SMAP, **0.215** MSL) and crushes sparse random/positional alarms (`random` **0.008 / 0.010**, `positional` **0.020 / 0.019**).
 
 3. **Threshold Policy Drives `telemanom`'s Deployed F1 More Than `threshold_window` (§5):**
-   - Under default `dynamic_threshold` (`threshold_window=None`), `telemanom` has near-zero false alarms (**0.01 / 0.03 FA/1k**) and high `wEvent P` (**0.849 / 0.761**), but low `Event R` (**0.221 / 0.241**) and `wEvent F1` (**0.087 / 0.149**), trailing `always_on`.
-   - Sweeping `threshold_window` (`2100`, `5000`, `10000`) raises `Event R` partially (up to **0.392** on SMAP at `2100`, **0.296** on MSL at `5000`) but does not recover quantile-mode recall.
-   - Under matched `q=0.995` quantile calibration (`calib_frac=0.2`), `telemanom` achieves the highest **Point F1** (**0.360 ± 0.015** SMAP, **0.211 ± 0.007** MSL), beating `always_on` on SMAP Point F1 (**+0.124 [+0.044, +0.218]**) and becoming the **only** model to beat `late_only` on MSL `wEvent F1` (**0.361 ± 0.013**, `+0.186` skill over `always_on`, `+0.076` over `late_only`).
+   - Under default `dynamic_threshold` (`threshold_window=None`), `telemanom` has near-zero false alarms (**0.01 / 0.03 FA/1k**) and high `wEvent P` (**0.849 / 0.761**), but low `Event R` (**0.221 / 0.241**) and `wEvent F1` (**0.087 / 0.149**), trailing `always_on`. Note also that SMAP `PA-F1` (`0.142 ± 0.122`) is skewed by one seed flipping a long segment (per-seed values: `0.070`, `0.073`, `0.282`; median `0.073`).
+   - Sweeping `threshold_window` (`2100`, `5000`) raises `Event R` partially (up to **0.392** on SMAP at `2100`, **0.296** on MSL at `5000`), but `Point F1` only moves from `0.017` to `0.027` and recall stays far below quantile mode (`0.902 / 0.824`). The likely cause is **alarm duration**: `wEvent R` is **~0.05** under the dynamic rule (covering ~5% of anomalous steps, emitting short bursts around error peaks), whereas mean true anomaly length is **~823 steps** on SMAP and **~216 steps** on MSL.
+   - Under matched `q=0.995` quantile calibration (`calib_frac=0.2`), `telemanom` achieves the highest **Point F1** (**0.360 ± 0.015** SMAP, **0.211 ± 0.007** MSL), beating `always_on` on SMAP Point F1 (**+0.124 [+0.044, +0.218]**) while remaining indistinguishable from `always_on` on SMAP `wEvent F1` (**-0.020 [-0.103, +0.084]**) and on MSL (`+0.013 [-0.084, +0.131]` PW F1, `+0.131 [-0.052, +0.247]` wEv F1).
 
 4. **Random Alarm-Rate Sweep (Pre-empting Threshold Luck):**
    **SMAP PA-F1 is ≥ 0.8 at every tested rate (`0.05%–5%`)**, while **MSL starts around `0.48` at `0.05%` and passes `0.8` at about `0.5%` (`q=0.995`)**:
@@ -183,18 +183,16 @@ Resampling channels with replacement (`1,000` iterations) captures spatial uncer
 
 ### `threshold_window` Sweep (`--threshold dynamic`, `prune_p=0.13`)
 
-Per-batch `threshold_window` increases `Event R` and `PA-F1` compared to `threshold_window=None`, but does **not** recover quantile-mode recall (`0.902` SMAP / `0.824` MSL)—showing that `dynamic_threshold`'s `prune_p=0.13` / 1-step-ahead error distribution (not just whole-series windowing) drives most of the recall suppression:
+Per-batch `threshold_window` increases `Event R` and `PA-F1` compared to `threshold_window=None`, but does **not** recover quantile-mode recall (`0.902` SMAP / `0.824` MSL)—`wEvent R` remains ~`0.05` on SMAP (~5% of anomalous steps covered; mean true segment ~`823` steps on SMAP, ~`216` on MSL). (`threshold_window=10000` was also run as a no-op control and is identical to `None` because no test series exceeds 10,000 steps.)
 
-| Dataset | `threshold_window` | Point F1 | Point-adj F1 | PA%K AUC | Event P | Event R | Event F1 | wEvent F1 | FA /1k | AUC-PR |
-|---|---|---|---|---|---|---|---|---|---|---|
-| SMAP | `None` (whole series) | 0.017 ± 0.001 | 0.142 ± 0.122 | 0.032 ± 0.008 | 0.852 ± 0.039 | 0.221 ± 0.015 | 0.350 ± 0.018 | 0.087 ± 0.006 | 0.01 ± 0.00 | 0.463 ± 0.008 |
-| SMAP | `10000` | 0.029 ± 0.005 | 0.309 ± 0.024 | 0.053 ± 0.010 | 0.456 ± 0.013 | 0.294 ± 0.015 | 0.357 ± 0.009 | 0.089 ± 0.006 | 0.06 ± 0.01 | 0.463 ± 0.008 |
-| SMAP | `5000` | 0.029 ± 0.005 | 0.309 ± 0.024 | 0.053 ± 0.010 | 0.456 ± 0.013 | 0.294 ± 0.015 | 0.357 ± 0.009 | 0.089 ± 0.006 | 0.06 ± 0.01 | 0.463 ± 0.008 |
-| SMAP | `2100` | 0.027 ± 0.007 | 0.358 ± 0.055 | 0.053 ± 0.012 | 0.454 ± 0.019 | **0.392 ± 0.017** | 0.420 ± 0.011 | 0.090 ± 0.009 | 0.10 ± 0.00 | 0.463 ± 0.008 |
-| MSL | `None` (whole series) | 0.108 ± 0.013 | 0.314 ± 0.051 | 0.145 ± 0.022 | 0.789 ± 0.035 | 0.241 ± 0.016 | 0.369 ± 0.018 | 0.149 ± 0.006 | 0.03 ± 0.01 | 0.401 ± 0.004 |
-| MSL | `10000` | 0.108 ± 0.013 | 0.314 ± 0.051 | 0.145 ± 0.022 | 0.789 ± 0.035 | 0.241 ± 0.016 | 0.369 ± 0.018 | 0.149 ± 0.006 | 0.03 ± 0.01 | 0.401 ± 0.004 |
-| MSL | `5000` | **0.119 ± 0.012** | 0.350 ± 0.045 | **0.164 ± 0.020** | **0.822 ± 0.032** | **0.296 ± 0.016** | **0.435 ± 0.017** | **0.169 ± 0.005** | 0.03 ± 0.01 | 0.401 ± 0.004 |
-| MSL | `2100` | 0.108 ± 0.014 | **0.388 ± 0.069** | 0.148 ± 0.023 | 0.638 ± 0.045 | 0.278 ± 0.028 | 0.387 ± 0.035 | 0.146 ± 0.008 | 0.08 ± 0.01 | 0.401 ± 0.004 |
+| Dataset | `threshold_window` | Point F1 | Point-adj F1 | PA%K AUC | Event P | Event R | Event F1 | wEvent R | wEvent F1 | FA /1k | AUC-PR |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SMAP | `None` (whole series) | 0.017 ± 0.001 | 0.142 ± 0.122 | 0.032 ± 0.008 | 0.852 ± 0.039 | 0.221 ± 0.015 | 0.350 ± 0.018 | 0.046 ± 0.003 | 0.087 ± 0.006 | 0.01 ± 0.00 | 0.463 ± 0.008 |
+| SMAP | `5000` | 0.029 ± 0.005 | 0.309 ± 0.024 | 0.053 ± 0.010 | 0.456 ± 0.013 | 0.294 ± 0.015 | 0.357 ± 0.009 | 0.049 ± 0.004 | 0.089 ± 0.006 | 0.06 ± 0.01 | 0.463 ± 0.008 |
+| SMAP | `2100` | 0.027 ± 0.007 | 0.358 ± 0.055 | 0.053 ± 0.012 | 0.454 ± 0.019 | **0.392 ± 0.017** | 0.420 ± 0.011 | 0.050 ± 0.006 | 0.090 ± 0.009 | 0.10 ± 0.00 | 0.463 ± 0.008 |
+| MSL | `None` (whole series) | 0.108 ± 0.013 | 0.314 ± 0.051 | 0.145 ± 0.022 | 0.789 ± 0.035 | 0.241 ± 0.016 | 0.369 ± 0.018 | 0.083 ± 0.004 | 0.149 ± 0.006 | 0.03 ± 0.01 | 0.401 ± 0.004 |
+| MSL | `5000` | **0.119 ± 0.012** | 0.350 ± 0.045 | **0.164 ± 0.020** | **0.822 ± 0.032** | **0.296 ± 0.016** | **0.435 ± 0.017** | **0.097 ± 0.004** | **0.169 ± 0.005** | 0.03 ± 0.01 | 0.401 ± 0.004 |
+| MSL | `2100` | 0.108 ± 0.014 | **0.388 ± 0.069** | 0.148 ± 0.023 | 0.638 ± 0.045 | 0.278 ± 0.028 | 0.387 ± 0.035 | 0.083 ± 0.004 | 0.146 ± 0.008 | 0.08 ± 0.01 | 0.401 ± 0.004 |
 
 ### Matched Quantile Threshold (`--threshold quantile`, `q=0.995`, `calib_frac=0.2`)
 
@@ -212,5 +210,6 @@ Per-batch `threshold_window` increases `Event R` and `PA-F1` compared to `thresh
 Our `TelemanomLSTM` is a PyTorch re-implementation of Hundman et al. (KDD 2018, `arXiv:1802.04431`), not a port of the reference Keras codebase (`1-step-ahead` prediction, `window=100`, `hidden=80`, `epochs=20`, `smooth_span=30`, `prune_p=0.13`, `merge_gap=10`).
 
 ### Pending Next Steps
-1. **Reference `khundman/telemanom` comparison:** Run the original `khundman/telemanom` Keras codebase directly on SMAP/MSL and compare against `TelemanomLSTM`.
-2. **ESA-ADB Mission 1 Subset & official pipeline** (after `v0.2`).
+1. **`prune_p` and `smooth_span` ablation:** Sweep `prune_p` (`0`, `0.05`, `0.13`) at `threshold_window=2100`, plus `smooth_span`, and compute paired bootstrap diffs against `late_only` and `ewma` (already wired into `scripts/bootstrap_cis.py` and `notebooks/colab_telemanom_unified.ipynb`).
+2. **Reference `khundman/telemanom` comparison:** Run the original `khundman/telemanom` Keras codebase directly on SMAP/MSL and verify paper recall figures against `TelemanomLSTM`.
+3. **ESA-ADB Mission 1 Subset & official pipeline** (after `v0.2`).
