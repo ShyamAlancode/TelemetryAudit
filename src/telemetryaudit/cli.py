@@ -67,7 +67,12 @@ def _factories(names, args):
         cls = MODEL_REGISTRY[n]
         kw = {"alert_quantile": args.alert_quantile, "threshold_mode": args.threshold}
         if n == "telemanom":
-            kw.update(epochs=args.epochs, window=args.window, verbose=False)
+            kw.update(
+                epochs=args.epochs,
+                window=args.window,
+                threshold_window=args.threshold_window,
+                verbose=False,
+            )
         facs[n] = (lambda seed, cls=cls, kw=kw: cls(seed=seed, **kw))
     if not facs:
         raise SystemExit("no runnable models selected")
@@ -179,6 +184,8 @@ def _common(p):
                    help="shared label-free threshold rule for quantile mode")
     p.add_argument("--epochs", type=int, default=20, help="Telemanom LSTM epochs")
     p.add_argument("--window", type=int, default=100, help="Telemanom LSTM input window")
+    p.add_argument("--threshold-window", type=int, default=None,
+                   help="per-batch window for dynamic_threshold (None = whole series)")
     p.add_argument("--out", default="results")
 
 

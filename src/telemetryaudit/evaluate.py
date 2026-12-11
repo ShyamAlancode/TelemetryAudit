@@ -24,7 +24,8 @@ ModelFactory = Callable[[int], Detector]  # seed -> fresh detector
 
 METRIC_COLS = [
     "pw_f1", "pa_f1", "pa20_f1", "pa50_f1", "pa_k_auc", "pa_inflation",
-    "ev_precision", "ev_recall", "ev_f1", "w_ev_precision", "w_ev_f1",
+    "ev_precision", "ev_recall", "ev_f1",
+    "w_ev_precision", "w_ev_recall", "w_ev_f1",
     "fa_per_1k", "auc_pr", "oracle_pw_f1", "oracle_pa_f1",
 ]
 

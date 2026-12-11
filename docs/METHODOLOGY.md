@@ -28,9 +28,9 @@ Repeat for several seeds; report mean ± sample std (`ddof=1` in `aggregate()`).
   deployable results, and exist to separate "bad scores" from "bad thresholds".
 
 ## Metrics (see `metrics.py` docstring for definitions)
-point-wise F1, point-adjusted F1, PA%K F1 (`point_adjust_k` / `pa_k_f1`), PA%K AUC (`pa_k_auc`), event precision / recall / F1, overlap-weighted event precision / F1 (`w_ev_precision`, `w_ev_f1`), false alarms per 1,000 test steps, AUC-PR (threshold-free), oracle F1.
+point-wise F1, point-adjusted F1, PA%K F1 (`point_adjust_k` / `pa_k_f1`), PA%K AUC (`pa_k_auc`), event precision / recall / F1, overlap-weighted event precision / recall / F1 (`w_ev_precision`, `w_ev_recall`, `w_ev_f1`), skill score `(score - ref) / (1 - ref)` against `always_on` and `late_only`, false alarms per 1,000 test steps, AUC-PR (threshold-free), oracle F1.
 
-Unweighted event precision counts a predicted segment as correct if it overlaps any true segment, so a single all-1s alarm (`always_on`) gets `Event F1 = 1.0` with `0` false alarms. `w_ev_precision` weights each predicted segment by its actual overlap fraction with true anomalies, eliminating that loophole. Note also that `positional` and `late_only` are **benchmark diagnostics** informed by the dataset's late-anomaly skew, not deployable baselines.
+Unweighted event precision counts a predicted segment as correct if it overlaps any true segment, so a single all-1s alarm (`always_on`) gets `Event F1 = 1.0` with `0` false alarms. `w_ev_precision` weights each predicted segment by its true-anomaly overlap fraction, and `w_ev_recall` weights each true segment by its flagged fraction, penalizing both over-long alarms (`always_on`) and sparse single-point hits (`random`, `positional`). Note also that `positional` and `late_only` are **benchmark diagnostics** informed by the dataset's late-anomaly skew, not deployable baselines.
 
 ## Null-model audit (`audit.py`)
 `null_audit` compares observed metrics against `n_shifts` random circular shifts of each channel's binary predictions (`p_value` floor is `1 / (n_shifts + 1)`, e.g. `0.0010` for 1,000 shifts). Because SMAP/MSL anomalies are heavily concentrated late in the test series, `null_audit` also supports `max_shift` (local shifts) and `positional_baseline` (late-only random alarms).

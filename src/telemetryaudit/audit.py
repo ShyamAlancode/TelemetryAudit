@@ -46,7 +46,8 @@ def null_audit(
 
     y_trues = [(np.asarray(y) > 0).astype(np.int8) for y in y_true_list]
     y_preds = [(np.asarray(p) > 0).astype(np.int8) for p in y_pred_list]
-    observed = evaluate_predictions(y_trues, y_preds)
+    need_pak = any(m in {"pa20_f1", "pa50_f1"} for m in metrics)
+    observed = evaluate_predictions(y_trues, y_preds, include_pak=need_pak)
 
     rng = np.random.default_rng(seed)
     null_samples: dict[str, list[float]] = {m: [] for m in metrics}
@@ -61,7 +62,7 @@ def null_audit(
                 shifted.append(circular_shift(p, off))
             else:
                 shifted.append(circular_shift(p, int(rng.integers(0, len(p)))))
-        res = evaluate_predictions(y_trues, shifted)
+        res = evaluate_predictions(y_trues, shifted, include_pak=need_pak)
         for m in metrics:
             null_samples[m].append(res[m])
 

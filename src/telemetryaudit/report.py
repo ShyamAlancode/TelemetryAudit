@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from .data.base import Series
-from .metrics import segments
+from .metrics import segments, skill_score
 
 TABLE_COLS = [
     ("pw_f1", "Point F1"),
@@ -25,6 +25,7 @@ TABLE_COLS = [
     ("ev_recall", "Event R"),
     ("ev_f1", "Event F1"),
     ("w_ev_precision", "wEvent P"),
+    ("w_ev_recall", "wEvent R"),
     ("w_ev_f1", "wEvent F1"),
     ("fa_per_1k", "False alarms /1k"),
     ("auc_pr", "AUC-PR"),
@@ -39,6 +40,13 @@ def _fmt(mean: float, std: float, digits: int = 3) -> str:
 
 def to_markdown(agg: pd.DataFrame, title: str = "") -> str:
     head = ["Model"] + [label for _, label in TABLE_COLS]
+    refs = {
+        ref: agg.loc[agg["model"] == ref].iloc[0]
+        for ref in ("always_on", "late_only")
+        if ref in agg["model"].values
+    }
+    for ref in refs:
+        head.extend([f"wEv Skill({ref})", f"AUC-PR Skill({ref})"])
     lines = []
     if title:
         lines.append(f"### {title}\n")
@@ -49,6 +57,13 @@ def to_markdown(agg: pd.DataFrame, title: str = "") -> str:
             _fmt(r[c], r.get(c + "_std", 0.0), 2 if c == "fa_per_1k" else 3)
             for c, _ in TABLE_COLS
         ]
+        for ref_row in refs.values():
+            wev_s = skill_score(float(r["w_ev_f1"]), float(ref_row["w_ev_f1"]))
+            apr_s = skill_score(float(r["auc_pr"]), float(ref_row["auc_pr"]))
+            cells.extend([
+                "n/a" if np.isnan(wev_s) else f"{wev_s:+.3f}",
+                "n/a" if np.isnan(apr_s) else f"{apr_s:+.3f}",
+            ])
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 

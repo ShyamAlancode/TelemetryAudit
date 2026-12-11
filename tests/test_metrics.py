@@ -11,6 +11,7 @@ from telemetryaudit.metrics import (
     point_adjust_k,
     segments,
     series_counts,
+    skill_score,
     summarize_counts,
 )
 
@@ -149,4 +150,14 @@ def test_always_on_games_event_f1_but_not_weighted_event_f1():
     m = evaluate_predictions([y], [always])
     assert m["ev_f1"] == 1.0
     assert abs(m["w_ev_precision"] - 0.1) < 1e-12
+    assert abs(m["w_ev_recall"] - 1.0) < 1e-12
     assert m["w_ev_f1"] < 0.25
+
+    # Single-point hit inside a 100-point anomaly has low w_ev_recall
+    sparse = np.zeros_like(y)
+    sparse[450] = 1
+    ms = evaluate_predictions([y], [sparse])
+    assert ms["ev_recall"] == 1.0
+    assert abs(ms["w_ev_recall"] - 0.01) < 1e-12
+    assert ms["w_ev_f1"] < 0.05
+    assert abs(skill_score(0.6, 0.2) - 0.5) < 1e-12

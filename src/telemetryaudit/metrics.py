@@ -36,7 +36,7 @@ COUNT_KEYS = (
     "pa_tp", "pa_fp", "pa_fn",
     "pa20_tp", "pa20_fp", "pa20_fn",
     "pa50_tp", "pa50_fp", "pa50_fn",
-    "ev_true_total", "ev_true_hit",
+    "ev_true_total", "ev_true_hit", "ev_true_weighted_hit",
     "ev_pred_total", "ev_pred_hit",
     "ev_pred_weighted_hit",
     "n_steps",
@@ -137,7 +137,9 @@ def _point_counts(y: np.ndarray, p: np.ndarray) -> tuple[int, int, int]:
     return int((y & p).sum()), int((~y & p).sum()), int((y & ~p).sum())
 
 
-def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
+def series_counts(
+    y_true: np.ndarray, y_pred: np.ndarray, include_pak: bool = True
+) -> dict[str, int | float]:
     """Raw confusion-style counts for one series (so they can be summed across series)."""
     y = np.asarray(y_true).astype(np.int8)
     p = np.asarray(y_pred).astype(np.int8)
@@ -146,12 +148,17 @@ def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
 
     pw_tp, pw_fp, pw_fn = _point_counts(y, p)
     pa_tp, pa_fp, pa_fn = _point_counts(y, point_adjust(y, p))
-    pa20_tp, pa20_fp, pa20_fn = _point_counts(y, point_adjust_k(y, p, k=0.2))
-    pa50_tp, pa50_fp, pa50_fn = _point_counts(y, point_adjust_k(y, p, k=0.5))
+    if include_pak:
+        pa20_tp, pa20_fp, pa20_fn = _point_counts(y, point_adjust_k(y, p, k=0.2))
+        pa50_tp, pa50_fp, pa50_fn = _point_counts(y, point_adjust_k(y, p, k=0.5))
+    else:
+        pa20_tp = pa20_fp = pa20_fn = 0
+        pa50_tp = pa50_fp = pa50_fn = 0
 
     true_segs = segments(y)
     pred_segs = segments(p)
     true_hit = sum(1 for s, e in true_segs if p[s : e + 1].any())
+    true_w_hit = float(sum(float(p[s : e + 1].mean()) for s, e in true_segs))
     pred_hit = sum(1 for s, e in pred_segs if y[s : e + 1].any())
     pred_w_hit = float(sum(float(y[s : e + 1].mean()) for s, e in pred_segs))
 
@@ -161,6 +168,7 @@ def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
         "pa20_tp": pa20_tp, "pa20_fp": pa20_fp, "pa20_fn": pa20_fn,
         "pa50_tp": pa50_tp, "pa50_fp": pa50_fp, "pa50_fn": pa50_fn,
         "ev_true_total": len(true_segs), "ev_true_hit": true_hit,
+        "ev_true_weighted_hit": true_w_hit,
         "ev_pred_total": len(pred_segs), "ev_pred_hit": pred_hit,
         "ev_pred_weighted_hit": pred_w_hit,
         "n_steps": int(y.size),
@@ -169,6 +177,7 @@ def series_counts(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, int]:
 
 def merge_counts(counts: Iterable[dict[str, int | float]]) -> dict[str, int | float]:
     total: dict[str, int | float] = {k: 0 for k in COUNT_KEYS}
+    total["ev_true_weighted_hit"] = 0.0
     total["ev_pred_weighted_hit"] = 0.0
     for c in counts:
         for k in COUNT_KEYS:
@@ -183,7 +192,16 @@ def summarize_counts(c: dict[str, int | float]) -> dict[str, float]:
     _, _, pa50_f = _prf(int(c.get("pa50_tp", 0)), int(c.get("pa50_fp", 0)), int(c.get("pa50_fn", 0)))
     ev_r = c["ev_true_hit"] / c["ev_true_total"] if c["ev_true_total"] else 0.0
     ev_p = c["ev_pred_hit"] / c["ev_pred_total"] if c["ev_pred_total"] else 0.0
-    w_ev_p = float(c.get("ev_pred_weighted_hit", 0.0)) / c["ev_pred_total"] if c["ev_pred_total"] else 0.0
+    w_ev_r = (
+        float(c.get("ev_true_weighted_hit", 0.0)) / c["ev_true_total"]
+        if c["ev_true_total"]
+        else 0.0
+    )
+    w_ev_p = (
+        float(c.get("ev_pred_weighted_hit", 0.0)) / c["ev_pred_total"]
+        if c["ev_pred_total"]
+        else 0.0
+    )
     false_segs = c["ev_pred_total"] - c["ev_pred_hit"]
     fa = 1000.0 * false_segs / c["n_steps"] if c["n_steps"] else 0.0
     return {
@@ -191,18 +209,31 @@ def summarize_counts(c: dict[str, int | float]) -> dict[str, float]:
         "pa_precision": pa_p, "pa_recall": pa_r, "pa_f1": pa_f,
         "pa20_f1": pa20_f, "pa50_f1": pa50_f,
         "ev_precision": ev_p, "ev_recall": ev_r, "ev_f1": f1_from_pr(ev_p, ev_r),
-        "w_ev_precision": w_ev_p, "w_ev_f1": f1_from_pr(w_ev_p, ev_r),
+        "w_ev_precision": w_ev_p, "w_ev_recall": w_ev_r,
+        "w_ev_f1": f1_from_pr(w_ev_p, w_ev_r),
         "fa_per_1k": fa,
         "pa_inflation": pa_f - pw_f,
     }
 
 
+def skill_score(score: float, ref: float) -> float:
+    """Normalized skill over a reference baseline: (score - ref) / (1 - ref)."""
+    if np.isnan(score) or np.isnan(ref) or ref >= 1.0:
+        return float("nan")
+    return float((score - ref) / (1.0 - ref))
+
+
 def evaluate_predictions(
-    y_true_list: Sequence[np.ndarray], y_pred_list: Sequence[np.ndarray]
+    y_true_list: Sequence[np.ndarray],
+    y_pred_list: Sequence[np.ndarray],
+    include_pak: bool = True,
 ) -> dict[str, float]:
     """Convenience: micro-aggregate metrics over a list of series."""
     return summarize_counts(
-        merge_counts(series_counts(y, p) for y, p in zip(y_true_list, y_pred_list))
+        merge_counts(
+            series_counts(y, p, include_pak=include_pak)
+            for y, p in zip(y_true_list, y_pred_list)
+        )
     )
 
 
@@ -219,7 +250,8 @@ def bootstrap_channel_ci(
     n = len(counts)
     keys = (
         "pw_f1", "pa_f1", "pa20_f1", "pa50_f1", "pa_inflation",
-        "ev_precision", "ev_recall", "ev_f1", "w_ev_precision", "w_ev_f1", "fa_per_1k",
+        "ev_precision", "ev_recall", "ev_f1",
+        "w_ev_precision", "w_ev_recall", "w_ev_f1", "fa_per_1k",
     )
     samples: dict[str, list[float]] = {k: [] for k in keys}
     for _ in range(n_boot):
